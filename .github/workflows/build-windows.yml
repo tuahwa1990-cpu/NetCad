@@ -48,11 +48,9 @@ jobs:
           tag_name: v${{ steps.meta.outputs.version }}
           name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
           body: |
-            - Antaramuka & arahan 1:1 AutoCAD (Command Line, OSNAP F3, Grid F7, Ortho F8, Polar F10, Window/Crossing Selection)
-            - Alat lengkap: Line, Polyline, Circle, Arc, Rect, Hatch, Move, Copy, Rotate, Mirror, Scale, Offset, Quick Trim, Explode, Dimension, Dist & Area
-            - Pustaka Smart Traffic Light & Infrastruktur (Tiang Primer, Cantilever, Controller, Loop Detector, AI Cam/Radar, Feeder Pillar, Manhole)
-            - Auto-BOQ (kira kuantiti blok + jumlah panjang kabel/ducting dalam meter) & eksport Excel CSV
-            - Import/Export AutoCAD .DXF, Underlay Base Map + Kalibrasi Skala, dan Plot PDF (A3/A4/A2) dengan Title Block
+            - Kemaskini 1-klik terus dari dalam tetingkap Windows (muat turun + ganti Portable/Setup automatik)
+            - Paparan moden AutoCAD 2026: Multi-Tab Drawing, ViewCube & Navigation Bar, serta Model / Layout1 (Paper Space)
+            - Alat baharu: Fillet (F), Rectangular Array (AR), dan Jadual Fasa Lampu Isyarat JKR (PHASE)
           files: |
             release/NetCad-Portable.exe
             release/NetCad-Setup.exe

@@ -2,28 +2,35 @@ import './style.css';
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.0.0';
+const APP_VERSION = '1.1.0';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
-// ===== STATE DOKUMEN =====
 let idSeq = 1;
 const nextId = () => idSeq++;
 
-const doc = {
-  name: 'Persimpangan_Baru.ncad',
-  layers: structuredClone(DEFAULT_LAYERS),
-  activeLayer: 'TL-POLE',
-  entities: [],
-  underlay: null // { img, dataUrl, x, y, width, height, opacity }
-};
+// ===== MULTI-TAB DOCUMENT MANAGER =====
+function makeNewTabState(name, withDemo = false) {
+  return {
+    tabId: nextId(),
+    name,
+    layers: structuredClone(DEFAULT_LAYERS),
+    activeLayer: 'TL-POLE',
+    entities: withDemo ? createDemoTrafficJunction(nextId) : [],
+    underlay: null,
+    cam: { x: 0, y: 0, zoom: 0.014 },
+    space: 'model', // 'model' | 'layout'
+    selection: new Set(),
+    undoStack: [],
+    redoStack: []
+  };
+}
 
-const cam = { x: 0, y: 0, zoom: 0.014 }; // 1 unit = 1 mm
-const settings = { grid: true, ortho: false, polar: true, osnap: true, lwt: true };
-const selection = new Set();
-const undoStack = [];
-const redoStack = [];
+const tabs = [makeNewTabState('Smart_Traffic_4Simpang.ncad', true)];
+let activeTabIdx = 0;
+const curTab = () => tabs[activeTabIdx];
 
-// State Arahan Aktif
+const settings = { grid: true, ortho: false, polar: true, osnap: true, dyn: true, lwt: true };
+
 let cmd = { name: null, step: 0, pts: [], temp: null, data: {} };
 let lastCommandName = 'LINE';
 let mouseScreen = { x: 0, y: 0, inside: false };
@@ -31,8 +38,9 @@ let mouseWorld = { x: 0, y: 0 };
 let activeSnap = null;
 let isPanning = false;
 let panStart = null;
-let boxSelect = null; // { sx, sy, ex, ey }
+let boxSelect = null;
 let dragGrip = null;
+let appEnv = { isPortable: true, version: APP_VERSION };
 
 // ===== ELEMEN DOM =====
 const canvas = document.getElementById('cad-canvas');
@@ -50,7 +58,9 @@ const layersListEl = document.getElementById('layers-list');
 const propsBody = document.getElementById('props-body');
 const boqBody = document.getElementById('boq-body');
 const docNameEl = document.getElementById('doc-name');
+const dwgTabsList = document.getElementById('dwg-tabs-list');
 const blockScaleInput = document.getElementById('block-scale-input');
+const updateDot = document.getElementById('update-dot');
 
 const modalBox = document.getElementById('modal-box');
 const modalTitle = document.getElementById('modal-title');
@@ -59,18 +69,20 @@ const modalActions = document.getElementById('modal-actions');
 
 document.getElementById('ver-badge').textContent = `v${APP_VERSION}`;
 
-// ===== KOORDINAT DUNIA (Y KE ATAS SEPERTI AUTOCAD) =====
+// ===== KOORDINAT DUNIA =====
 function worldToScreen(wx, wy) {
+  const c = curTab().cam;
   return {
-    x: (wx - cam.x) * cam.zoom + canvas.clientWidth / 2,
-    y: -(wy - cam.y) * cam.zoom + canvas.clientHeight / 2
+    x: (wx - c.x) * c.zoom + canvas.clientWidth / 2,
+    y: -(wy - c.y) * c.zoom + canvas.clientHeight / 2
   };
 }
 
 function screenToWorld(sx, sy) {
+  const c = curTab().cam;
   return {
-    x: (sx - canvas.clientWidth / 2) / cam.zoom + cam.x,
-    y: -(sy - canvas.clientHeight / 2) / cam.zoom + cam.y
+    x: (sx - canvas.clientWidth / 2) / c.zoom + c.x,
+    y: -(sy - canvas.clientHeight / 2) / c.zoom + c.y
   };
 }
 
@@ -87,39 +99,41 @@ window.addEventListener('resize', resizeCanvas);
 
 // ===== UNDO / REDO =====
 function pushUndo() {
-  undoStack.push(JSON.stringify({ entities: doc.entities, layers: doc.layers }));
-  if (undoStack.length > 60) undoStack.shift();
-  redoStack.length = 0;
+  const t = curTab();
+  t.undoStack.push(JSON.stringify({ entities: t.entities, layers: t.layers }));
+  if (t.undoStack.length > 60) t.undoStack.shift();
+  t.redoStack.length = 0;
 }
 
 function doUndo() {
-  if (!undoStack.length) { logCmd('Tiada lagi tindakan untuk Undo.'); return; }
-  redoStack.push(JSON.stringify({ entities: doc.entities, layers: doc.layers }));
-  const snap = JSON.parse(undoStack.pop());
-  doc.entities = snap.entities;
-  doc.layers = snap.layers;
-  selection.clear();
+  const t = curTab();
+  if (!t.undoStack.length) { logCmd('Tiada lagi tindakan untuk Undo.'); return; }
+  t.redoStack.push(JSON.stringify({ entities: t.entities, layers: t.layers }));
+  const snap = JSON.parse(t.undoStack.pop());
+  t.entities = snap.entities;
+  t.layers = snap.layers;
+  t.selection.clear();
   syncUI();
   logCmd('Undo berjaya.');
 }
 
 function doRedo() {
-  if (!redoStack.length) { logCmd('Tiada lagi tindakan untuk Redo.'); return; }
-  undoStack.push(JSON.stringify({ entities: doc.entities, layers: doc.layers }));
-  const snap = JSON.parse(redoStack.pop());
-  doc.entities = snap.entities;
-  doc.layers = snap.layers;
-  selection.clear();
+  const t = curTab();
+  if (!t.redoStack.length) { logCmd('Tiada lagi tindakan untuk Redo.'); return; }
+  t.undoStack.push(JSON.stringify({ entities: t.entities, layers: t.layers }));
+  const snap = JSON.parse(t.redoStack.pop());
+  t.entities = snap.entities;
+  t.layers = snap.layers;
+  t.selection.clear();
   syncUI();
   logCmd('Redo berjaya.');
 }
 
-// ===== LOG & PROMPT =====
 function logCmd(msg) {
   const d = document.createElement('div');
   d.textContent = msg;
   cmdLog.appendChild(d);
-  while (cmdLog.children.length > 40) cmdLog.removeChild(cmdLog.firstChild);
+  while (cmdLog.children.length > 45) cmdLog.removeChild(cmdLog.firstChild);
   cmdLog.scrollTop = cmdLog.scrollHeight;
 }
 
@@ -128,10 +142,11 @@ function setPrompt(txt) {
 }
 
 function getLayer(name) {
-  return doc.layers.find(l => l.name === name) || doc.layers[0];
+  const t = curTab();
+  return t.layers.find(l => l.name === name) || t.layers[0];
 }
 
-// ===== GEOMETRI & BOUNDING BOX (VIEWPORT CULLING) =====
+// ===== GEOMETRI & BOUNDING BOX =====
 function getEntityBounds(e) {
   if (e.type === 'line') {
     return { minX: Math.min(e.x1, e.x2), minY: Math.min(e.y1, e.y2), maxX: Math.max(e.x1, e.x2), maxY: Math.max(e.y1, e.y2) };
@@ -196,23 +211,24 @@ function pointToSegDist(px, py, a, b) {
   return Math.hypot(px - (a.x + t * dx), py - (a.y + t * dy));
 }
 
-function lineIntersect(a1, a2, b1, b2) {
+function lineIntersect(a1, a2, b1, b2, unbounded = false) {
   const dax = a2.x - a1.x, day = a2.y - a1.y;
   const dbx = b2.x - b1.x, dby = b2.y - b1.y;
   const denom = dax * dby - day * dbx;
   if (Math.abs(denom) < 1e-9) return null;
   const t = ((b1.x - a1.x) * dby - (b1.y - a1.y) * dbx) / denom;
   const u = ((b1.x - a1.x) * day - (b1.y - a1.y) * dax) / denom;
-  if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+  if (unbounded || (t >= 0 && t <= 1 && u >= 0 && u <= 1)) {
     return { x: a1.x + t * dax, y: a1.y + t * day, t, u };
   }
   return null;
 }
 
-// ===== OSNAP (F3) & ORTHO/POLAR =====
+// ===== OSNAP, ORTHO & POLAR =====
 function findOSnap(wx, wy) {
   if (!settings.osnap) return null;
-  const tol = 14 / cam.zoom;
+  const t = curTab();
+  const tol = 14 / t.cam.zoom;
   let best = null;
   let bestD = tol;
 
@@ -221,7 +237,7 @@ function findOSnap(wx, wy) {
     if (d < bestD) { bestD = d; best = { x, y, kind }; }
   };
 
-  for (const e of doc.entities) {
+  for (const e of t.entities) {
     const lay = getLayer(e.layer);
     if (!lay.visible) continue;
     const bb = getEntityBounds(e);
@@ -239,8 +255,7 @@ function findOSnap(wx, wy) {
         }
       }
     } else if (e.type === 'rect' || e.type === 'hatch') {
-      const segs = entityToSegments(e);
-      for (const [a, b] of segs) {
+      for (const [a, b] of entityToSegments(e)) {
         check(a.x, a.y, 'END');
         check((a.x + b.x) / 2, (a.y + b.y) / 2, 'MID');
       }
@@ -275,7 +290,7 @@ function applyAngleConstraint(basePt, pt) {
     const nearest = Math.round(deg / 45) * 45;
     if (Math.abs(deg - nearest) < 4) {
       const rad = nearest * Math.PI / 180;
-      return { x: basePt.x + Math.cos(rad) * dist, y: basePt.y + Math.sin(rad) * dist, polarDeg: nearest % 360 };
+      return { x: basePt.x + Math.cos(rad) * dist, y: basePt.y + Math.sin(rad) * dist };
     }
   }
   return pt;
@@ -290,11 +305,12 @@ function getEffectivePoint() {
   return { x: mouseWorld.x, y: mouseWorld.y };
 }
 
-// ===== HIT TEST & SELECTION =====
+// ===== HIT TEST & GRIPS =====
 function hitTestEntity(wx, wy) {
-  const tol = 8 / cam.zoom;
-  for (let i = doc.entities.length - 1; i >= 0; i--) {
-    const e = doc.entities[i];
+  const t = curTab();
+  const tol = 8 / t.cam.zoom;
+  for (let i = t.entities.length - 1; i >= 0; i--) {
+    const e = t.entities[i];
     const lay = getLayer(e.layer);
     if (!lay.visible || lay.locked) continue;
     const bb = getEntityBounds(e);
@@ -349,7 +365,7 @@ function transformEntity(e, fn) {
   }
 }
 
-// ===== ENJIN ARAHAN (AUTOCAD COMMAND SYSTEM) =====
+// ===== ENJIN ARAHAN AUTOCAD =====
 const ALIASES = {
   L: 'LINE', LINE: 'LINE',
   PL: 'PLINE', PLINE: 'PLINE', POLYLINE: 'PLINE',
@@ -368,6 +384,8 @@ const ALIASES = {
   SC: 'SCALE', SCALE: 'SCALE',
   O: 'OFFSET', OFFSET: 'OFFSET',
   TR: 'TRIM', TRIM: 'TRIM',
+  F: 'FILLET', FILLET: 'FILLET',
+  AR: 'ARRAY', ARRAY: 'ARRAY',
   E: 'ERASE', ERASE: 'ERASE',
   X: 'EXPLODE', EXPLODE: 'EXPLODE',
   DI: 'DIST', DIST: 'DIST',
@@ -377,12 +395,13 @@ const ALIASES = {
   U: 'UNDO', UNDO: 'UNDO',
   REDO: 'REDO',
   BOQ: 'BOQ',
+  PHASE: 'PHASE',
   PLOT: 'PLOT'
 };
 
 function cancelCommand(clearSel = false) {
   cmd = { name: null, step: 0, pts: [], temp: null, data: {} };
-  if (clearSel) selection.clear();
+  if (clearSel) curTab().selection.clear();
   setPrompt('Command:');
   dynHud.classList.add('hidden');
   document.querySelectorAll('.rbtn.active').forEach(b => b.classList.remove('active'));
@@ -391,6 +410,7 @@ function cancelCommand(clearSel = false) {
 }
 
 function startCommand(rawName, extra = {}) {
+  const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (name === 'ZE') { zoomExtents(); return; }
   if (name === 'UNDO') { doUndo(); return; }
@@ -400,11 +420,11 @@ function startCommand(rawName, extra = {}) {
   if (name === 'PLOT') { doPlotPdf(); return; }
 
   if (name === 'ERASE') {
-    if (selection.size) {
+    if (t.selection.size) {
       pushUndo();
-      doc.entities = doc.entities.filter(e => !selection.has(e.id));
-      logCmd(`Dipadam: ${selection.size} objek.`);
-      selection.clear();
+      t.entities = t.entities.filter(e => !t.selection.has(e.id));
+      logCmd(`Dipadam: ${t.selection.size} objek.`);
+      t.selection.clear();
       syncUI();
       return;
     }
@@ -414,12 +434,12 @@ function startCommand(rawName, extra = {}) {
   }
 
   if (name === 'EXPLODE') {
-    if (!selection.size) { logCmd('Pilih objek (Polyline/Rect/Block) dahulu sebelum EXPLODE.'); return; }
+    if (!t.selection.size) { logCmd('Pilih objek dahulu sebelum EXPLODE.'); return; }
     pushUndo();
     const added = [];
     const removed = new Set();
-    for (const e of doc.entities) {
-      if (!selection.has(e.id)) continue;
+    for (const e of t.entities) {
+      if (!t.selection.has(e.id)) continue;
       if (e.type === 'rect' || e.type === 'polyline') {
         for (const [a, b] of entityToSegments(e)) {
           added.push({ id: nextId(), type: 'line', layer: e.layer, x1: a.x, y1: a.y, x2: b.x, y2: b.y });
@@ -447,16 +467,15 @@ function startCommand(rawName, extra = {}) {
         removed.add(e.id);
       }
     }
-    doc.entities = doc.entities.filter(e => !removed.has(e.id)).concat(added);
-    selection.clear();
-    logCmd(`EXPLODE: ${removed.size} objek dipecahkan kepada ${added.length} elemen.`);
+    t.entities = t.entities.filter(e => !removed.has(e.id)).concat(added);
+    t.selection.clear();
+    logCmd(`EXPLODE: ${removed.size} objek dipecahkan.`);
     syncUI();
     return;
   }
 
-  // Semak arahan ubahsuai yang perlukan objek dipilih
-  if (['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE'].includes(name) && selection.size === 0) {
-    logCmd(`${name}: Sila pilih objek dahulu (klik / seret kotak), kemudian jalankan ${name} semula.`);
+  if (['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'ARRAY'].includes(name) && t.selection.size === 0) {
+    logCmd(`${name}: Sila pilih objek dahulu (klik / seret kotak), kemudian jalankan ${name}.`);
     return;
   }
 
@@ -469,7 +488,7 @@ function startCommand(rawName, extra = {}) {
 
   const prompts = {
     LINE: 'LINE — Tentukan titik mula (klik atau taip X,Y):',
-    PLINE: 'PLINE — Tentukan titik mula (Enter untuk tamat, taip C untuk tutup):',
+    PLINE: 'PLINE — Tentukan titik mula (Enter=Selesai, C=Tutup):',
     CIRCLE: 'CIRCLE — Tentukan titik pusat bulatan:',
     ARC: 'ARC — Tentukan titik mula (1/3):',
     RECT: 'RECTANGLE — Tentukan bucu pertama:',
@@ -485,6 +504,9 @@ function startCommand(rawName, extra = {}) {
     SCALE: 'SCALE — Tentukan titik asas skala:',
     OFFSET: 'OFFSET — Taip jarak offset dalam mm (cth. 3500) & tekan Enter:',
     TRIM: 'TRIM — Klik bahagian garisan yang hendak dipotong (Esc untuk tamat):',
+    FILLET: 'FILLET — Taip jejari lengkung mm (cth. 6000) & Enter, atau terus klik garisan pertama:',
+    ARRAY: 'ARRAY — Taip format Baris,Lajur,JarakY,JarakX (cth. 2,3,4000,6000) & tekan Enter:',
+    PHASE: 'PHASE — Klik lokasi untuk letak Jadual Fasa Lampu Isyarat JKR:',
     DIST: 'DIST — Klik titik pertama:',
     AREA: 'AREA — Klik bucu poligon (Enter untuk kira luas):',
     INSERT_BLOCK: `INSERT [${extra.blockName}] — Klik lokasi pemasangan (taip sudut putaran cth. 90 & Enter):`,
@@ -497,23 +519,24 @@ function startCommand(rawName, extra = {}) {
 }
 
 function handlePointInput(pt) {
+  const t = curTab();
   const c = cmd.name;
   if (!c) return;
 
   if (c === 'LINE') {
     if (cmd.pts.length === 0) {
       cmd.pts.push(pt);
-      setPrompt('LINE — Titik seterusnya (klik / taip panjang cth. 3500 / Enter untuk tamat):');
+      setPrompt('LINE — Titik seterusnya (klik / taip panjang mm / Enter untuk tamat):');
     } else {
       const a = cmd.pts[cmd.pts.length - 1];
       pushUndo();
-      doc.entities.push({ id: nextId(), type: 'line', layer: doc.activeLayer, x1: a.x, y1: a.y, x2: pt.x, y2: pt.y });
+      t.entities.push({ id: nextId(), type: 'line', layer: t.activeLayer, x1: a.x, y1: a.y, x2: pt.x, y2: pt.y });
       cmd.pts.push(pt);
       syncUI();
     }
   } else if (c === 'PLINE') {
     cmd.pts.push(pt);
-    setPrompt(`PLINE — Titik #${cmd.pts.length + 1} (Enter=Selesai, C=Tutup poligon):`);
+    setPrompt(`PLINE — Titik #${cmd.pts.length + 1} (Enter=Selesai, C=Tutup):`);
   } else if (c === 'CIRCLE') {
     if (cmd.pts.length === 0) {
       cmd.pts.push(pt);
@@ -522,37 +545,35 @@ function handlePointInput(pt) {
       const r = Math.hypot(pt.x - cmd.pts[0].x, pt.y - cmd.pts[0].y);
       if (r > 0.1) {
         pushUndo();
-        doc.entities.push({ id: nextId(), type: 'circle', layer: doc.activeLayer, cx: cmd.pts[0].x, cy: cmd.pts[0].y, r });
+        t.entities.push({ id: nextId(), type: 'circle', layer: t.activeLayer, cx: cmd.pts[0].x, cy: cmd.pts[0].y, r });
         syncUI();
       }
       cancelCommand();
     }
   } else if (c === 'ARC') {
     cmd.pts.push(pt);
-    if (cmd.pts.length === 1) setPrompt('ARC — Tentukan titik kedua di atas lengkok (2/3):');
-    else if (cmd.pts.length === 2) setPrompt('ARC — Tentukan titik hujung (3/3):');
+    if (cmd.pts.length === 1) setPrompt('ARC — Titik kedua di atas lengkok (2/3):');
+    else if (cmd.pts.length === 2) setPrompt('ARC — Titik hujung (3/3):');
     else {
       const arc = calcArcFrom3Points(cmd.pts[0], cmd.pts[1], cmd.pts[2]);
       if (arc) {
         pushUndo();
-        doc.entities.push({ id: nextId(), type: 'arc', layer: doc.activeLayer, ...arc });
+        t.entities.push({ id: nextId(), type: 'arc', layer: t.activeLayer, ...arc });
         syncUI();
-      } else {
-        logCmd('ARC: 3 titik terlalu segaris.');
       }
       cancelCommand();
     }
   } else if (c === 'RECT' || c === 'HATCH') {
     if (cmd.pts.length === 0) {
       cmd.pts.push(pt);
-      setPrompt(`${c} — Tentukan bucu bertentangan (atau taip @lebar,tinggi):`);
+      setPrompt(`${c} — Tentukan bucu bertentangan:`);
     } else {
       const a = cmd.pts[0];
       pushUndo();
-      doc.entities.push({
+      t.entities.push({
         id: nextId(),
         type: c === 'HATCH' ? 'hatch' : 'rect',
-        layer: doc.activeLayer,
+        layer: t.activeLayer,
         x: Math.min(a.x, pt.x),
         y: Math.min(a.y, pt.y),
         w: Math.abs(pt.x - a.x),
@@ -571,7 +592,7 @@ function handlePointInput(pt) {
     else if (cmd.pts.length === 2) setPrompt(`${c} — Klik kedudukan garisan dimensi:`);
     else {
       pushUndo();
-      doc.entities.push({
+      t.entities.push({
         id: nextId(),
         type: 'dim',
         layer: 'DIM',
@@ -587,7 +608,7 @@ function handlePointInput(pt) {
     const hit = hitTestEntity(pt.x, pt.y);
     if (hit && (hit.type === 'circle' || hit.type === 'arc')) {
       pushUndo();
-      doc.entities.push({
+      t.entities.push({
         id: nextId(),
         type: 'text',
         layer: 'DIM',
@@ -597,7 +618,6 @@ function handlePointInput(pt) {
         rot: 0,
         text: `R${hit.r.toFixed(0)}`
       });
-      logCmd(`Jejari = ${hit.r.toFixed(1)} mm`);
       syncUI();
       cancelCommand();
     }
@@ -610,27 +630,27 @@ function handlePointInput(pt) {
       const dy = pt.y - cmd.pts[0].y;
       pushUndo();
       if (c === 'MOVE') {
-        for (const e of doc.entities) if (selection.has(e.id)) transformEntity(e, (x, y) => ({ x: x + dx, y: y + dy }));
+        for (const e of t.entities) if (t.selection.has(e.id)) transformEntity(e, (x, y) => ({ x: x + dx, y: y + dy }));
         syncUI();
         cancelCommand();
       } else {
         const copies = [];
-        for (const e of doc.entities) {
-          if (!selection.has(e.id)) continue;
+        for (const e of t.entities) {
+          if (!t.selection.has(e.id)) continue;
           const cl = structuredClone(e);
           cl.id = nextId();
           transformEntity(cl, (x, y) => ({ x: x + dx, y: y + dy }));
           copies.push(cl);
         }
-        doc.entities.push(...copies);
+        t.entities.push(...copies);
         syncUI();
-        logCmd(`COPY: ${copies.length} salinan dibuat (klik lagi atau Esc untuk tamat).`);
+        logCmd(`COPY: ${copies.length} salinan dibuat.`);
       }
     }
   } else if (c === 'ROTATE') {
     if (cmd.pts.length === 0) {
       cmd.pts.push(pt);
-      setPrompt('ROTATE — Taip sudut darjah (cth. 90) & Enter, atau klik arah sudut:');
+      setPrompt('ROTATE — Taip sudut darjah (cth. 90) & Enter, atau klik arah:');
     } else {
       const deg = Math.atan2(pt.y - cmd.pts[0].y, pt.x - cmd.pts[0].x) * 180 / Math.PI;
       applyRotate(cmd.pts[0], deg);
@@ -651,14 +671,14 @@ function handlePointInput(pt) {
     }
   } else if (c === 'OFFSET') {
     if (!cmd.data.dist) {
-      logCmd('Sila taip jarak offset dahulu (cth. 3500) dan tekan Enter.');
+      logCmd('Taip jarak offset dahulu (cth. 3500) & tekan Enter.');
       return;
     }
     if (!cmd.data.target) {
       const hit = hitTestEntity(pt.x, pt.y);
       if (hit && ['line', 'circle', 'polyline'].includes(hit.type)) {
         cmd.data.target = hit;
-        setPrompt(`OFFSET (${cmd.data.dist} mm) — Klik sebelah mana untuk offset:`);
+        setPrompt(`OFFSET (${cmd.data.dist} mm) — Klik arah offset:`);
       }
     } else {
       applyOffset(cmd.data.target, cmd.data.dist, pt);
@@ -667,11 +687,28 @@ function handlePointInput(pt) {
     }
   } else if (c === 'TRIM') {
     applyQuickTrim(pt);
+  } else if (c === 'FILLET') {
+    const hit = hitTestEntity(pt.x, pt.y);
+    if (!hit || hit.type !== 'line') {
+      logCmd('FILLET: Sila klik pada garisan (Line).');
+      return;
+    }
+    if (!cmd.data.line1) {
+      cmd.data.line1 = hit;
+      const rad = cmd.data.radius ?? 3000;
+      setPrompt(`FILLET (R=${rad} mm) — Klik garisan kedua:`);
+    } else if (cmd.data.line1.id !== hit.id) {
+      applyFillet(cmd.data.line1, hit, cmd.data.radius ?? 3000);
+      cancelCommand();
+    }
+  } else if (c === 'PHASE') {
+    insertTrafficPhaseTable(pt);
+    cancelCommand();
   } else if (c === 'ERASE') {
     const hit = hitTestEntity(pt.x, pt.y);
     if (hit) {
       pushUndo();
-      doc.entities = doc.entities.filter(e => e.id !== hit.id);
+      t.entities = t.entities.filter(e => e.id !== hit.id);
       syncUI();
     }
   } else if (c === 'DIST') {
@@ -688,24 +725,24 @@ function handlePointInput(pt) {
     }
   } else if (c === 'AREA') {
     cmd.pts.push(pt);
-    setPrompt(`AREA — Titik #${cmd.pts.length + 1} (Tekan Enter untuk kira luas & perimeter):`);
+    setPrompt(`AREA — Titik #${cmd.pts.length + 1} (Tekan Enter untuk kira luas):`);
   } else if (c === 'INSERT_BLOCK') {
     const bName = cmd.data.blockName;
     const bDef = TRAFFIC_BLOCKS[bName];
     const scale = parseFloat(blockScaleInput.value) || 1;
     const rot = cmd.data.rot || 0;
     pushUndo();
-    doc.entities.push({
+    t.entities.push({
       id: nextId(),
       type: 'block',
-      layer: bDef?.defaultLayer || doc.activeLayer,
+      layer: bDef?.defaultLayer || t.activeLayer,
       name: bName,
       x: pt.x,
       y: pt.y,
       scale,
       rot
     });
-    logCmd(`Dipasang: ${bName} pada (${pt.x.toFixed(0)}, ${pt.y.toFixed(0)}) sudut ${rot}°. Klik lagi atau Esc.`);
+    logCmd(`Dipasang: ${bName} pada (${pt.x.toFixed(0)}, ${pt.y.toFixed(0)}) sudut ${rot}°.`);
     syncUI();
   } else if (c === 'CALMAP') {
     cmd.pts.push(pt);
@@ -722,9 +759,9 @@ function handlePointInput(pt) {
 }
 
 function handleCommandEnter(rawText) {
+  const t = curTab();
   const txt = rawText.trim();
 
-  // Jika kosong: sahkan arahan semasa atau ulang arahan terakhir (gaya AutoCAD!)
   if (!txt) {
     if (!cmd.name) {
       if (lastCommandName) startCommand(lastCommandName);
@@ -732,7 +769,7 @@ function handleCommandEnter(rawText) {
     }
     if (cmd.name === 'PLINE' && cmd.pts.length >= 2) {
       pushUndo();
-      doc.entities.push({ id: nextId(), type: 'polyline', layer: doc.activeLayer, pts: [...cmd.pts], closed: false });
+      t.entities.push({ id: nextId(), type: 'polyline', layer: t.activeLayer, pts: [...cmd.pts], closed: false });
       syncUI();
     } else if (cmd.name === 'AREA' && cmd.pts.length >= 3) {
       let area = 0, perim = 0;
@@ -748,18 +785,17 @@ function handleCommandEnter(rawText) {
     return;
   }
 
-  // Jika sedang dalam arahan aktif, semak input nilai/koordinat
   if (cmd.name) {
     if (cmd.name === 'TEXT' && cmd.pts.length === 1) {
       pushUndo();
-      doc.entities.push({ id: nextId(), type: 'text', layer: 'TEXT', x: cmd.pts[0].x, y: cmd.pts[0].y, h: Math.max(300, 16 / cam.zoom), rot: 0, text: txt });
+      t.entities.push({ id: nextId(), type: 'text', layer: 'TEXT', x: cmd.pts[0].x, y: cmd.pts[0].y, h: Math.max(300, 16 / t.cam.zoom), rot: 0, text: txt });
       syncUI();
       cancelCommand();
       return;
     }
     if (cmd.name === 'PLINE' && txt.toUpperCase() === 'C' && cmd.pts.length >= 3) {
       pushUndo();
-      doc.entities.push({ id: nextId(), type: 'polyline', layer: doc.activeLayer, pts: [...cmd.pts], closed: true });
+      t.entities.push({ id: nextId(), type: 'polyline', layer: t.activeLayer, pts: [...cmd.pts], closed: true });
       syncUI();
       cancelCommand();
       return;
@@ -767,6 +803,21 @@ function handleCommandEnter(rawText) {
     if (cmd.name === 'OFFSET' && !cmd.data.dist && !isNaN(parseFloat(txt))) {
       cmd.data.dist = Math.abs(parseFloat(txt));
       setPrompt(`OFFSET (${cmd.data.dist} mm) — Klik objek (Line/Polyline/Circle) untuk offset:`);
+      return;
+    }
+    if (cmd.name === 'FILLET' && !isNaN(parseFloat(txt))) {
+      cmd.data.radius = Math.max(0, parseFloat(txt));
+      setPrompt(`FILLET (R=${cmd.data.radius} mm) — Klik garisan pertama:`);
+      return;
+    }
+    if (cmd.name === 'ARRAY') {
+      const parts = txt.split(',').map(s => parseFloat(s.trim()));
+      if (parts.length >= 4 && parts.every(n => !isNaN(n))) {
+        applyRectangularArray(Math.max(1, Math.round(parts[0])), Math.max(1, Math.round(parts[1])), parts[2], parts[3]);
+        cancelCommand();
+        return;
+      }
+      logCmd('Format Array tidak sah. Contoh: 2,3,4000,6000 (2 baris, 3 lajur, jarak Y 4000mm, jarak X 6000mm).');
       return;
     }
     if (cmd.name === 'ROTATE' && cmd.pts.length === 1 && !isNaN(parseFloat(txt))) {
@@ -779,8 +830,8 @@ function handleCommandEnter(rawText) {
       if (f > 0) {
         pushUndo();
         const o = cmd.pts[0];
-        for (const e of doc.entities) {
-          if (selection.has(e.id)) transformEntity(e, (x, y) => ({ x: o.x + (x - o.x) * f, y: o.y + (y - o.y) * f }));
+        for (const e of t.entities) {
+          if (t.selection.has(e.id)) transformEntity(e, (x, y) => ({ x: o.x + (x - o.x) * f, y: o.y + (y - o.y) * f }));
         }
         syncUI();
       }
@@ -795,17 +846,16 @@ function handleCommandEnter(rawText) {
     }
     if (cmd.name === 'CALMAP' && cmd.data.measured && !isNaN(parseFloat(txt))) {
       const realDist = parseFloat(txt);
-      if (realDist > 0 && doc.underlay) {
+      if (realDist > 0 && t.underlay) {
         const factor = realDist / cmd.data.measured;
-        doc.underlay.width *= factor;
-        doc.underlay.height *= factor;
+        t.underlay.width *= factor;
+        t.underlay.height *= factor;
         logCmd(`🗺️ Peta dikalibrasi (faktor ${factor.toFixed(3)}x).`);
       }
       cancelCommand();
       return;
     }
 
-    // Input koordinat: @dist<angle, @dx,dy, X,Y, atau jarak terus sepanjang arah kursor!
     const parsedPt = parseCoordInput(txt, cmd.pts[cmd.pts.length - 1], getEffectivePoint());
     if (parsedPt) {
       handlePointInput(parsedPt);
@@ -813,24 +863,21 @@ function handleCommandEnter(rawText) {
     }
   }
 
-  // Jalankan arahan baharu
   const upper = txt.toUpperCase();
   if (ALIASES[upper]) {
     startCommand(upper);
   } else {
-    logCmd(`Arahan tidak dikenali: "${txt}". Cuba L, PL, C, REC, O, TR, M, CO, RO, MI, DLI, DI, ZE, BOQ.`);
+    logCmd(`Arahan tidak dikenali: "${txt}". Cuba L, PL, C, REC, F, AR, O, TR, M, CO, RO, MI, DLI, DI, ZE, PHASE, BOQ.`);
   }
 }
 
 function parseCoordInput(txt, basePt, cursorPt) {
-  // @dist<angle
   const polarMatch = txt.match(/^@?(-?\d+(?:\.\d+)?)<(-?\d+(?:\.\d+)?)$/);
   if (polarMatch && basePt) {
     const dist = parseFloat(polarMatch[1]);
     const rad = parseFloat(polarMatch[2]) * Math.PI / 180;
     return { x: basePt.x + Math.cos(rad) * dist, y: basePt.y + Math.sin(rad) * dist };
   }
-  // @dx,dy atau X,Y
   const xyMatch = txt.match(/^(@)?(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)$/);
   if (xyMatch) {
     const isRel = !!xyMatch[1];
@@ -838,7 +885,6 @@ function parseCoordInput(txt, basePt, cursorPt) {
     if (isRel && basePt) return { x: basePt.x + x, y: basePt.y + y };
     return { x, y };
   }
-  // Jarak langsung (Direct Distance Entry gaya AutoCAD!)
   if (/^-?\d+(\.\d+)?$/.test(txt) && basePt) {
     const dist = parseFloat(txt);
     const dx = cursorPt.x - basePt.x;
@@ -850,12 +896,152 @@ function parseCoordInput(txt, basePt, cursorPt) {
   return null;
 }
 
+// ===== ALAT MODIFIKASI LANJUTAN (FILLET, ARRAY, PHASE TABLE) =====
+function applyFillet(l1, l2, radius) {
+  const a1 = { x: l1.x1, y: l1.y1 }, a2 = { x: l1.x2, y: l1.y2 };
+  const b1 = { x: l2.x1, y: l2.y1 }, b2 = { x: l2.x2, y: l2.y2 };
+  const inter = lineIntersect(a1, a2, b1, b2, true);
+  if (!inter) { logCmd('FILLET: Kedua-dua garisan selari.'); return; }
+
+  const p = { x: inter.x, y: inter.y };
+  // Pilih hujung yang lebih jauh dari titik persilangan untuk dikekalkan
+  const keep1 = Math.hypot(a1.x - p.x, a1.y - p.y) >= Math.hypot(a2.x - p.x, a2.y - p.y) ? a1 : a2;
+  const keep2 = Math.hypot(b1.x - p.x, b1.y - p.y) >= Math.hypot(b2.x - p.x, b2.y - p.y) ? b1 : b2;
+
+  const u1x = keep1.x - p.x, u1y = keep1.y - p.y;
+  const len1 = Math.hypot(u1x, u1y) || 1;
+  const d1 = { x: u1x / len1, y: u1y / len1 };
+
+  const u2x = keep2.x - p.x, u2y = keep2.y - p.y;
+  const len2 = Math.hypot(u2x, u2y) || 1;
+  const d2 = { x: u2x / len2, y: u2y / len2 };
+
+  pushUndo();
+  if (radius <= 1) {
+    // Bucu tajam (Radius 0)
+    l1.x1 = keep1.x; l1.y1 = keep1.y; l1.x2 = p.x; l1.y2 = p.y;
+    l2.x1 = keep2.x; l2.y1 = keep2.y; l2.x2 = p.x; l2.y2 = p.y;
+    syncUI();
+    return;
+  }
+
+  const dot = Math.max(-0.999, Math.min(0.999, d1.x * d2.x + d1.y * d2.y));
+  const theta = Math.acos(dot);
+  const tanDist = radius / Math.tan(theta / 2);
+  if (tanDist >= len1 || tanDist >= len2) {
+    logCmd('FILLET: Jejari terlalu besar untuk panjang garisan ini.');
+    return;
+  }
+
+  const t1 = { x: p.x + d1.x * tanDist, y: p.y + d1.y * tanDist };
+  const t2 = { x: p.x + d2.x * tanDist, y: p.y + d2.y * tanDist };
+
+  const bisX = d1.x + d2.x, bisY = d1.y + d2.y;
+  const bisLen = Math.hypot(bisX, bisY) || 1;
+  const centerDist = radius / Math.sin(theta / 2);
+  const cx = p.x + (bisX / bisLen) * centerDist;
+  const cy = p.y + (bisY / bisLen) * centerDist;
+
+  l1.x1 = keep1.x; l1.y1 = keep1.y; l1.x2 = t1.x; l1.y2 = t1.y;
+  l2.x1 = keep2.x; l2.y1 = keep2.y; l2.x2 = t2.x; l2.y2 = t2.y;
+
+  const ang1 = (Math.atan2(t1.y - cy, t1.x - cx) * 180 / Math.PI + 360) % 360;
+  const ang2 = (Math.atan2(t2.y - cy, t2.x - cx) * 180 / Math.PI + 360) % 360;
+  const diff = (ang2 - ang1 + 360) % 360;
+  const arc = diff <= 180
+    ? { cx, cy, r: radius, startDeg: ang1, endDeg: ang2 }
+    : { cx, cy, r: radius, startDeg: ang2, endDeg: ang1 };
+
+  curTab().entities.push({ id: nextId(), type: 'arc', layer: l1.layer, ...arc });
+  logCmd(`FILLET: Bucu dilengkungkan dengan R=${radius} mm.`);
+  syncUI();
+}
+
+function applyRectangularArray(rows, cols, dy, dx) {
+  const t = curTab();
+  pushUndo();
+  const created = [];
+  for (const e of t.entities) {
+    if (!t.selection.has(e.id)) continue;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        if (r === 0 && c === 0) continue;
+        const cl = structuredClone(e);
+        cl.id = nextId();
+        transformEntity(cl, (x, y) => ({ x: x + c * dx, y: y + r * dy }));
+        created.push(cl);
+      }
+    }
+  }
+  t.entities.push(...created);
+  logCmd(`ARRAY: ${created.length} salinan dijana (${rows} baris × ${cols} lajur).`);
+  syncUI();
+}
+
+function insertTrafficPhaseTable(pt) {
+  const t = curTab();
+  pushUndo();
+  const colW = [3800, 6200, 3200, 3200];
+  const totalW = colW.reduce((a, b) => a + b, 0);
+  const rowH = 1400;
+  const rowsData = [
+    ['FASA', 'PERGERAKAN LORONG', 'HIJAU (s)', 'KUNING (s)'],
+    ['FASA A', 'Utara - Selatan (Terus & Kiri)', '35', '3'],
+    ['FASA B', 'Utara - Selatan (Belok Kanan)', '18', '3'],
+    ['FASA C', 'Timur - Barat (Terus & Kiri)', '30', '3'],
+    ['FASA D', 'Timur - Barat (Belok Kanan) & PED', '20', '3']
+  ];
+
+  rowsData.forEach((rData, rIdx) => {
+    const yTop = pt.y - rIdx * rowH;
+    const yBot = yTop - rowH;
+    let curX = pt.x;
+    rData.forEach((cellTxt, cIdx) => {
+      const w = colW[cIdx];
+      t.entities.push({
+        id: nextId(),
+        type: rIdx === 0 ? 'hatch' : 'rect',
+        layer: 'TEXT',
+        x: curX,
+        y: yBot,
+        w,
+        h: rowH
+      });
+      t.entities.push({
+        id: nextId(),
+        type: 'text',
+        layer: 'TEXT',
+        x: curX + 260,
+        y: yBot + 460,
+        h: 420,
+        rot: 0,
+        text: cellTxt
+      });
+      curX += w;
+    });
+  });
+
+  t.entities.push({
+    id: nextId(),
+    type: 'text',
+    layer: 'TEXT',
+    x: pt.x,
+    y: pt.y + 420,
+    h: 550,
+    rot: 0,
+    text: 'JADUAL FASA & MASA LAMPU ISYARAT (CYCLE TIME: 115s)'
+  });
+  logCmd(`📊 Jadual Fasa Lampu Isyarat (${totalW}mm) dimasukkan pada (${pt.x.toFixed(0)}, ${pt.y.toFixed(0)}).`);
+  syncUI();
+}
+
 function applyRotate(origin, deg) {
+  const t = curTab();
   const rad = deg * Math.PI / 180;
   const cos = Math.cos(rad), sin = Math.sin(rad);
   pushUndo();
-  for (const e of doc.entities) {
-    if (!selection.has(e.id)) continue;
+  for (const e of t.entities) {
+    if (!t.selection.has(e.id)) continue;
     transformEntity(e, (x, y) => {
       const dx = x - origin.x, dy = y - origin.y;
       return { x: origin.x + dx * cos - dy * sin, y: origin.y + dx * sin + dy * cos };
@@ -867,28 +1053,30 @@ function applyRotate(origin, deg) {
 }
 
 function applyMirror(p1, p2) {
+  const t = curTab();
   const dx = p2.x - p1.x, dy = p2.y - p1.y;
   const len2 = dx * dx + dy * dy;
   if (len2 < 1e-6) return;
   pushUndo();
   const copies = [];
-  for (const e of doc.entities) {
-    if (!selection.has(e.id)) continue;
+  for (const e of t.entities) {
+    if (!t.selection.has(e.id)) continue;
     const cl = structuredClone(e);
     cl.id = nextId();
     transformEntity(cl, (x, y) => {
-      const t = ((x - p1.x) * dx + (y - p1.y) * dy) / len2;
-      const projX = p1.x + t * dx, projY = p1.y + t * dy;
+      const u = ((x - p1.x) * dx + (y - p1.y) * dy) / len2;
+      const projX = p1.x + u * dx, projY = p1.y + u * dy;
       return { x: 2 * projX - x, y: 2 * projY - y };
     });
     copies.push(cl);
   }
-  doc.entities.push(...copies);
+  t.entities.push(...copies);
   syncUI();
   logCmd(`MIRROR: ${copies.length} objek dicerminkan.`);
 }
 
 function applyOffset(target, dist, sidePt) {
+  const t = curTab();
   pushUndo();
   if (target.type === 'line') {
     const dx = target.x2 - target.x1, dy = target.y2 - target.y1;
@@ -896,7 +1084,7 @@ function applyOffset(target, dist, sidePt) {
     let nx = -dy / len, ny = dx / len;
     const cross = (sidePt.x - target.x1) * nx + (sidePt.y - target.y1) * ny;
     if (cross < 0) { nx = -nx; ny = -ny; }
-    doc.entities.push({
+    t.entities.push({
       id: nextId(), type: 'line', layer: target.layer,
       x1: target.x1 + nx * dist, y1: target.y1 + ny * dist,
       x2: target.x2 + nx * dist, y2: target.y2 + ny * dist
@@ -904,16 +1092,15 @@ function applyOffset(target, dist, sidePt) {
   } else if (target.type === 'circle') {
     const dSide = Math.hypot(sidePt.x - target.cx, sidePt.y - target.cy);
     const newR = dSide >= target.r ? target.r + dist : Math.max(10, target.r - dist);
-    doc.entities.push({ id: nextId(), type: 'circle', layer: target.layer, cx: target.cx, cy: target.cy, r: newR });
+    t.entities.push({ id: nextId(), type: 'circle', layer: target.layer, cx: target.cx, cy: target.cy, r: newR });
   } else if (target.type === 'polyline') {
-    const segs = entityToSegments(target);
-    for (const [a, b] of segs) {
+    for (const [a, b] of entityToSegments(target)) {
       const dx = b.x - a.x, dy = b.y - a.y;
       const len = Math.hypot(dx, dy) || 1;
       let nx = -dy / len, ny = dx / len;
       const cross = (sidePt.x - a.x) * nx + (sidePt.y - a.y) * ny;
       if (cross < 0) { nx = -nx; ny = -ny; }
-      doc.entities.push({
+      t.entities.push({
         id: nextId(), type: 'line', layer: target.layer,
         x1: a.x + nx * dist, y1: a.y + ny * dist,
         x2: b.x + nx * dist, y2: b.y + ny * dist
@@ -924,6 +1111,7 @@ function applyOffset(target, dist, sidePt) {
 }
 
 function applyQuickTrim(pt) {
+  const t = curTab();
   const hit = hitTestEntity(pt.x, pt.y);
   if (!hit || hit.type !== 'line') {
     logCmd('TRIM: Klik terus pada garisan (Line) yang bersilang dengan objek lain.');
@@ -936,7 +1124,7 @@ function applyQuickTrim(pt) {
   const clickT = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / len2));
 
   const ts = [0, 1];
-  for (const other of doc.entities) {
+  for (const other of t.entities) {
     if (other.id === hit.id || !getLayer(other.layer).visible) continue;
     for (const [oa, ob] of entityToSegments(other)) {
       const inter = lineIntersect(a, b, oa, ob);
@@ -955,18 +1143,12 @@ function applyQuickTrim(pt) {
   }
   const tStart = ts[segIdx], tEnd = ts[segIdx + 1];
   pushUndo();
-  doc.entities = doc.entities.filter(e => e.id !== hit.id);
+  t.entities = t.entities.filter(e => e.id !== hit.id);
   if (tStart > 0.001) {
-    doc.entities.push({
-      id: nextId(), type: 'line', layer: hit.layer,
-      x1: a.x, y1: a.y, x2: a.x + dx * tStart, y2: a.y + dy * tStart
-    });
+    t.entities.push({ id: nextId(), type: 'line', layer: hit.layer, x1: a.x, y1: a.y, x2: a.x + dx * tStart, y2: a.y + dy * tStart });
   }
   if (tEnd < 0.999) {
-    doc.entities.push({
-      id: nextId(), type: 'line', layer: hit.layer,
-      x1: a.x + dx * tEnd, y1: a.y + dy * tEnd, x2: b.x, y2: b.y
-    });
+    t.entities.push({ id: nextId(), type: 'line', layer: hit.layer, x1: a.x + dx * tEnd, y1: a.y + dy * tEnd, x2: b.x, y2: b.y });
   }
   syncUI();
 }
@@ -990,13 +1172,14 @@ function calcArcFrom3Points(p1, p2, p3) {
 
 // ===== ZOOM EXTENTS =====
 function zoomExtents() {
-  if (!doc.entities.length && !doc.underlay) {
-    cam.x = 0; cam.y = 0; cam.zoom = 0.014;
+  const t = curTab();
+  if (!t.entities.length && !t.underlay) {
+    t.cam.x = 0; t.cam.y = 0; t.cam.zoom = 0.014;
     render();
     return;
   }
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const e of doc.entities) {
+  for (const e of t.entities) {
     if (!getLayer(e.layer).visible) continue;
     const bb = getEntityBounds(e);
     if (bb.minX < minX) minX = bb.minX;
@@ -1004,27 +1187,34 @@ function zoomExtents() {
     if (bb.maxX > maxX) maxX = bb.maxX;
     if (bb.maxY > maxY) maxY = bb.maxY;
   }
-  if (doc.underlay) {
-    minX = Math.min(minX, doc.underlay.x);
-    minY = Math.min(minY, doc.underlay.y);
-    maxX = Math.max(maxX, doc.underlay.x + doc.underlay.width);
-    maxY = Math.max(maxY, doc.underlay.y + doc.underlay.height);
+  if (t.underlay) {
+    minX = Math.min(minX, t.underlay.x);
+    minY = Math.min(minY, t.underlay.y);
+    maxX = Math.max(maxX, t.underlay.x + t.underlay.width);
+    maxY = Math.max(maxY, t.underlay.y + t.underlay.height);
   }
   if (!isFinite(minX)) return;
   const bw = Math.max(1000, maxX - minX);
   const bh = Math.max(1000, maxY - minY);
-  cam.x = (minX + maxX) / 2;
-  cam.y = (minY + maxY) / 2;
-  cam.zoom = Math.min((canvas.clientWidth * 0.84) / bw, (canvas.clientHeight * 0.78) / bh);
+  t.cam.x = (minX + maxX) / 2;
+  t.cam.y = (minY + maxY) / 2;
+  t.cam.zoom = Math.min((canvas.clientWidth * 0.82) / bw, (canvas.clientHeight * 0.76) / bh);
   render();
 }
 
-// ===== ENJIN RENDER (DENGAN VIEWPORT CULLING) =====
+// ===== ENJIN RENDER (MODEL SPACE & PAPER SPACE LAYOUT1) =====
 function render() {
+  const t = curTab();
   const W = canvas.clientWidth;
   const H = canvas.clientHeight;
   ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = '#14171d';
+
+  if (t.space === 'layout') {
+    renderPaperSpaceLayout(W, H);
+    return;
+  }
+
+  ctx.fillStyle = '#13161c';
   ctx.fillRect(0, 0, W, H);
 
   const tl = screenToWorld(0, 0);
@@ -1033,7 +1223,7 @@ function render() {
 
   // 1. Grid AutoCAD adaptif
   if (settings.grid) {
-    const rawStep = 65 / cam.zoom;
+    const rawStep = 65 / t.cam.zoom;
     const pow = Math.pow(10, Math.floor(Math.log10(rawStep)));
     const norm = rawStep / pow;
     const step = (norm < 2 ? 1 : norm < 5 ? 2 : 5) * pow;
@@ -1043,19 +1233,19 @@ function render() {
     const startY = Math.floor(viewMinY / step) * step;
     for (let x = startX; x <= viewMaxX; x += step) {
       const sx = Math.round(worldToScreen(x, 0).x) + 0.5;
-      ctx.strokeStyle = Math.abs(x) < 1e-4 ? 'rgba(34,197,94,0.45)' : Math.abs(x % (step * 5)) < 1e-4 ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.07)';
+      ctx.strokeStyle = Math.abs(x) < 1e-4 ? 'rgba(34,197,94,0.45)' : Math.abs(x % (step * 5)) < 1e-4 ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.065)';
       ctx.beginPath(); ctx.moveTo(sx, 0); ctx.lineTo(sx, H); ctx.stroke();
     }
     for (let y = startY; y <= viewMaxY; y += step) {
       const sy = Math.round(worldToScreen(0, y).y) + 0.5;
-      ctx.strokeStyle = Math.abs(y) < 1e-4 ? 'rgba(239,68,68,0.45)' : Math.abs(y % (step * 5)) < 1e-4 ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.07)';
+      ctx.strokeStyle = Math.abs(y) < 1e-4 ? 'rgba(239,68,68,0.45)' : Math.abs(y % (step * 5)) < 1e-4 ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.065)';
       ctx.beginPath(); ctx.moveTo(0, sy); ctx.lineTo(W, sy); ctx.stroke();
     }
   }
 
   // 2. Underlay Base Map
-  if (doc.underlay && getLayer('BASEMAP').visible) {
-    const u = doc.underlay;
+  if (t.underlay && getLayer('BASEMAP').visible) {
+    const u = t.underlay;
     const pTL = worldToScreen(u.x, u.y + u.height);
     const pBR = worldToScreen(u.x + u.width, u.y);
     ctx.save();
@@ -1064,18 +1254,18 @@ function render() {
     ctx.restore();
   }
 
-  // 3. Semua Entiti (Viewport Culling untuk projek besar)
-  for (const e of doc.entities) {
+  // 3. Semua Entiti (Viewport Culling)
+  for (const e of t.entities) {
     const lay = getLayer(e.layer);
     if (!lay.visible) continue;
     const bb = getEntityBounds(e);
     if (bb.maxX < viewMinX || bb.minX > viewMaxX || bb.maxY < viewMinY || bb.minY > viewMaxY) continue;
-    drawEntity(ctx, e, lay, selection.has(e.id));
+    drawEntity(ctx, e, lay, t.selection.has(e.id));
   }
 
-  // 4. Grips objek dipilih
-  for (const e of doc.entities) {
-    if (!selection.has(e.id)) continue;
+  // 4. Grips
+  for (const e of t.entities) {
+    if (!t.selection.has(e.id)) continue;
     ctx.fillStyle = '#38bdf8';
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1;
@@ -1086,10 +1276,10 @@ function render() {
     }
   }
 
-  // 5. Pratonton Arahan Aktif (Rubber-band)
+  // 5. Pratonton Arahan
   drawCommandPreview();
 
-  // 6. Kotak Pilihan (Window Biru / Crossing Hijau)
+  // 6. Kotak Pilihan
   if (boxSelect) {
     const isCrossing = boxSelect.ex < boxSelect.sx;
     const x = Math.min(boxSelect.sx, boxSelect.ex);
@@ -1122,7 +1312,7 @@ function render() {
     ctx.restore();
   }
 
-  // 8. Ikon UCS (X Merah, Y Hijau) di penjuru bawah kiri
+  // 8. Ikon UCS
   drawUcsIcon(W, H);
 
   // 9. Kursor Crosshair AutoCAD penuh
@@ -1141,7 +1331,93 @@ function render() {
   }
 }
 
-function drawEntity(g, e, lay, isSel, transformFn = worldToScreen, zoomVal = cam.zoom) {
+function renderPaperSpaceLayout(W, H) {
+  const t = curTab();
+  ctx.fillStyle = '#252a34';
+  ctx.fillRect(0, 0, W, H);
+
+  const margin = 36;
+  const sheetH = Math.max(240, H - 125);
+  const sheetW = Math.min(W - margin * 2, sheetH * 1.414);
+  const sx = (W - sheetW) / 2;
+  const sy = 20;
+
+  // Bayang & Kertas Putih A3/A4
+  ctx.fillStyle = 'rgba(0,0,0,0.45)';
+  ctx.fillRect(sx + 6, sy + 6, sheetW, sheetH);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(sx, sy, sheetW, sheetH);
+
+  // Bingkai Lukisan Kejuruteraan
+  const pad = 14;
+  const tbH = 44;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(sx + pad, sy + pad, sheetW - pad * 2, sheetH - pad * 2);
+
+  // Viewport Lukisan
+  const vpX = sx + pad + 6;
+  const vpY = sy + pad + 6;
+  const vpW = sheetW - (pad + 6) * 2;
+  const vpH = sheetH - (pad + 6) * 2 - tbH - 6;
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = '#475569';
+  ctx.strokeRect(vpX, vpY, vpW, vpH);
+
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const e of t.entities) {
+    if (!getLayer(e.layer).visible) continue;
+    const bb = getEntityBounds(e);
+    minX = Math.min(minX, bb.minX); minY = Math.min(minY, bb.minY);
+    maxX = Math.max(maxX, bb.maxX); maxY = Math.max(maxY, bb.maxY);
+  }
+  if (!isFinite(minX)) { minX = -20000; minY = -20000; maxX = 20000; maxY = 20000; }
+  const bw = Math.max(1000, maxX - minX);
+  const bh = Math.max(1000, maxY - minY);
+  const pZoom = Math.min((vpW * 0.9) / bw, (vpH * 0.9) / bh);
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const pXf = (wx, wy) => ({ x: (wx - cx) * pZoom + vpX + vpW / 2, y: -(wy - cy) * pZoom + vpY + vpH / 2 });
+
+  ctx.save();
+  ctx.beginPath(); ctx.rect(vpX, vpY, vpW, vpH); ctx.clip();
+  for (const e of t.entities) {
+    const lay = getLayer(e.layer);
+    if (!lay.visible) continue;
+    const printLay = { ...lay, color: ['#ffffff', '#f8fafc', '#e2e8f0'].includes(lay.color) ? '#0f172a' : lay.color };
+    drawEntity(ctx, e, printLay, false, pXf, pZoom);
+  }
+  ctx.restore();
+
+  // Title Block Bawah
+  const tbY = vpY + vpH + 6;
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(vpX, tbY, vpW, tbH);
+  const c1 = vpX + vpW * 0.52;
+  const c2 = vpX + vpW * 0.78;
+  ctx.beginPath();
+  ctx.moveTo(c1, tbY); ctx.lineTo(c1, tbY + tbH);
+  ctx.moveTo(c2, tbY); ctx.lineTo(c2, tbY + tbH);
+  ctx.stroke();
+
+  const proj = document.getElementById('tb-project').value || 'LUKISAN KEJURUTERAAN';
+  const dwgNo = document.getElementById('tb-dwgno').value || 'NC-001';
+  const paper = document.getElementById('tb-paper').value || 'A3';
+
+  ctx.fillStyle = '#475569';
+  ctx.font = 'bold 9px Arial';
+  ctx.fillText('TAJUK PROJEK', vpX + 8, tbY + 13);
+  ctx.fillText('NO. LUKISAN', c1 + 8, tbY + 13);
+  ctx.fillText('KERTAS / TARIKH', c2 + 8, tbY + 13);
+
+  ctx.fillStyle = '#0f172a';
+  ctx.font = 'bold 11px Arial';
+  ctx.fillText(proj.slice(0, 56), vpX + 8, tbY + 31);
+  ctx.fillText(dwgNo, c1 + 8, tbY + 31);
+  ctx.fillText(`${paper} • ${new Date().toLocaleDateString('ms-MY')}`, c2 + 8, tbY + 31);
+}
+
+function drawEntity(g, e, lay, isSel, transformFn = worldToScreen, zoomVal = curTab().cam.zoom) {
   g.save();
   g.strokeStyle = isSel ? '#38bdf8' : (e.color || lay.color || '#ffffff');
   g.fillStyle = g.strokeStyle;
@@ -1240,7 +1516,7 @@ function drawBlockInstance(g, e, transformFn, zoomVal) {
   }
 }
 
-function drawDimension(g, e, transformFn, zoomVal) {
+function drawDimension(g, e, transformFn) {
   const p1 = { x: e.x1, y: e.y1 }, p2 = { x: e.x2, y: e.y2 };
   let d1, d2, dist;
   if (e.aligned) {
@@ -1280,6 +1556,7 @@ function drawDimension(g, e, transformFn, zoomVal) {
 }
 
 function drawCommandPreview() {
+  const t = curTab();
   if (!cmd.name || !mouseScreen.inside) return;
   const cur = getEffectivePoint();
   const sc = worldToScreen(cur.x, cur.y);
@@ -1302,30 +1579,38 @@ function drawCommandPreview() {
     const sl = worldToScreen(last.x, last.y);
     ctx.beginPath(); ctx.moveTo(sl.x, sl.y); ctx.lineTo(sc.x, sc.y); ctx.stroke();
 
-    const d = Math.hypot(cur.x - last.x, cur.y - last.y);
-    const ang = (Math.atan2(cur.y - last.y, cur.x - last.x) * 180 / Math.PI + 360) % 360;
-    dynHud.textContent = `${d.toFixed(0)} mm  ∠ ${ang.toFixed(1)}°`;
-    dynHud.style.left = `${mouseScreen.x + 16}px`;
-    dynHud.style.top = `${mouseScreen.y - 26}px`;
-    dynHud.classList.remove('hidden');
+    if (settings.dyn) {
+      const d = Math.hypot(cur.x - last.x, cur.y - last.y);
+      const ang = (Math.atan2(cur.y - last.y, cur.x - last.x) * 180 / Math.PI + 360) % 360;
+      dynHud.textContent = `${d.toFixed(0)} mm  ∠ ${ang.toFixed(1)}°`;
+      dynHud.style.left = `${mouseScreen.x + 16}px`;
+      dynHud.style.top = `${mouseScreen.y - 28}px`;
+      dynHud.classList.remove('hidden');
+    } else {
+      dynHud.classList.add('hidden');
+    }
   } else if (cmd.name === 'CIRCLE' && cmd.pts.length === 1) {
     const c = worldToScreen(cmd.pts[0].x, cmd.pts[0].y);
     const r = Math.hypot(cur.x - cmd.pts[0].x, cur.y - cmd.pts[0].y);
-    ctx.beginPath(); ctx.arc(c.x, c.y, r * cam.zoom, 0, Math.PI * 2); ctx.stroke();
-    dynHud.textContent = `R = ${r.toFixed(0)} mm`;
-    dynHud.style.left = `${mouseScreen.x + 16}px`;
-    dynHud.style.top = `${mouseScreen.y - 26}px`;
-    dynHud.classList.remove('hidden');
+    ctx.beginPath(); ctx.arc(c.x, c.y, r * t.cam.zoom, 0, Math.PI * 2); ctx.stroke();
+    if (settings.dyn) {
+      dynHud.textContent = `R = ${r.toFixed(0)} mm`;
+      dynHud.style.left = `${mouseScreen.x + 16}px`;
+      dynHud.style.top = `${mouseScreen.y - 28}px`;
+      dynHud.classList.remove('hidden');
+    }
   } else if ((cmd.name === 'RECT' || cmd.name === 'HATCH') && cmd.pts.length === 1) {
     const a = worldToScreen(cmd.pts[0].x, cmd.pts[0].y);
     ctx.strokeRect(Math.min(a.x, sc.x), Math.min(a.y, sc.y), Math.abs(sc.x - a.x), Math.abs(sc.y - a.y));
-    dynHud.textContent = `${Math.abs(cur.x - cmd.pts[0].x).toFixed(0)} × ${Math.abs(cur.y - cmd.pts[0].y).toFixed(0)} mm`;
-    dynHud.style.left = `${mouseScreen.x + 16}px`;
-    dynHud.style.top = `${mouseScreen.y - 26}px`;
-    dynHud.classList.remove('hidden');
+    if (settings.dyn) {
+      dynHud.textContent = `${Math.abs(cur.x - cmd.pts[0].x).toFixed(0)} × ${Math.abs(cur.y - cmd.pts[0].y).toFixed(0)} mm`;
+      dynHud.style.left = `${mouseScreen.x + 16}px`;
+      dynHud.style.top = `${mouseScreen.y - 28}px`;
+      dynHud.classList.remove('hidden');
+    }
   } else if (cmd.name === 'INSERT_BLOCK') {
     const ghost = { type: 'block', name: cmd.data.blockName, x: cur.x, y: cur.y, scale: parseFloat(blockScaleInput.value) || 1, rot: cmd.data.rot || 0 };
-    drawBlockInstance(ctx, ghost, worldToScreen, cam.zoom);
+    drawBlockInstance(ctx, ghost, worldToScreen, t.cam.zoom);
     dynHud.classList.add('hidden');
   } else {
     dynHud.classList.add('hidden');
@@ -1346,7 +1631,7 @@ function drawUcsIcon(W, H) {
   ctx.restore();
 }
 
-// ===== INTERAKSI TETIKUS & PAPAN KEKUNCI (1:1 AUTOCAD) =====
+// ===== INTERAKSI TETIKUS & PAPAN KEKUNCI =====
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (cmd.name) handleCommandEnter('');
@@ -1354,16 +1639,17 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 
 canvas.addEventListener('mousedown', (e) => {
+  const t = curTab();
+  if (t.space !== 'model') return;
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
   mouseScreen = { x: sx, y: sy, inside: true };
   mouseWorld = screenToWorld(sx, sy);
 
-  // Klik Tengah = Pan (atau Shift+Drag)
   if (e.button === 1 || (e.button === 0 && e.shiftKey && !cmd.name)) {
     isPanning = true;
-    panStart = { sx, sy, cx: cam.x, cy: cam.y };
+    panStart = { sx, sy, cx: t.cam.x, cy: t.cam.y };
     return;
   }
 
@@ -1374,9 +1660,8 @@ canvas.addEventListener('mousedown', (e) => {
     return;
   }
 
-  // Semak seret grip dahulu
-  for (const ent of doc.entities) {
-    if (!selection.has(ent.id)) continue;
+  for (const ent of t.entities) {
+    if (!t.selection.has(ent.id)) continue;
     for (const g of getEntityGrips(ent)) {
       const sp = worldToScreen(g.x, g.y);
       if (Math.hypot(sx - sp.x, sy - sp.y) <= 8) {
@@ -1387,11 +1672,10 @@ canvas.addEventListener('mousedown', (e) => {
     }
   }
 
-  // Klik objek terus atau mula kotak pilihan
   const hit = hitTestEntity(mouseWorld.x, mouseWorld.y);
   if (hit) {
-    if (selection.has(hit.id)) selection.delete(hit.id);
-    else selection.add(hit.id);
+    if (t.selection.has(hit.id)) t.selection.delete(hit.id);
+    else t.selection.add(hit.id);
     updatePropsPanel();
     render();
   } else {
@@ -1404,6 +1688,7 @@ canvas.addEventListener('dblclick', (e) => {
 });
 
 canvas.addEventListener('mousemove', (e) => {
+  const t = curTab();
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
@@ -1411,8 +1696,8 @@ canvas.addEventListener('mousemove', (e) => {
   mouseWorld = screenToWorld(sx, sy);
 
   if (isPanning && panStart) {
-    cam.x = panStart.cx - (sx - panStart.sx) / cam.zoom;
-    cam.y = panStart.cy + (sy - panStart.sy) / cam.zoom;
+    t.cam.x = panStart.cx - (sx - panStart.sx) / t.cam.zoom;
+    t.cam.y = panStart.cy + (sy - panStart.sy) / t.cam.zoom;
     render();
     return;
   }
@@ -1450,6 +1735,7 @@ canvas.addEventListener('mousemove', (e) => {
 });
 
 window.addEventListener('mouseup', () => {
+  const t = curTab();
   if (isPanning) { isPanning = false; panStart = null; }
   if (dragGrip) { dragGrip = null; syncUI(); }
   if (boxSelect) {
@@ -1457,13 +1743,13 @@ window.addEventListener('mouseup', () => {
     const w1 = screenToWorld(Math.min(boxSelect.sx, boxSelect.ex), Math.max(boxSelect.sy, boxSelect.ey));
     const w2 = screenToWorld(Math.max(boxSelect.sx, boxSelect.ex), Math.min(boxSelect.sy, boxSelect.ey));
     if (Math.abs(boxSelect.ex - boxSelect.sx) > 5 || Math.abs(boxSelect.ey - boxSelect.sy) > 5) {
-      for (const e of doc.entities) {
+      for (const e of t.entities) {
         const lay = getLayer(e.layer);
         if (!lay.visible || lay.locked) continue;
         const bb = getEntityBounds(e);
         const inside = bb.minX >= w1.x && bb.maxX <= w2.x && bb.minY >= w1.y && bb.maxY <= w2.y;
         const overlap = !(bb.maxX < w1.x || bb.minX > w2.x || bb.maxY < w1.y || bb.minY > w2.y);
-        if (isCrossing ? overlap : inside) selection.add(e.id);
+        if (isCrossing ? overlap : inside) t.selection.add(e.id);
       }
       updatePropsPanel();
     }
@@ -1480,19 +1766,19 @@ canvas.addEventListener('mouseleave', () => {
 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
+  const t = curTab();
   const rect = canvas.getBoundingClientRect();
   const sx = e.clientX - rect.left;
   const sy = e.clientY - rect.top;
   const before = screenToWorld(sx, sy);
   const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-  cam.zoom = Math.max(0.0001, Math.min(20, cam.zoom * factor));
+  t.cam.zoom = Math.max(0.0001, Math.min(20, t.cam.zoom * factor));
   const after = screenToWorld(sx, sy);
-  cam.x += before.x - after.x;
-  cam.y += before.y - after.y;
+  t.cam.x += before.x - after.x;
+  t.cam.y += before.y - after.y;
   render();
 }, { passive: false });
 
-// Papan Kekunci AutoCAD (F3, F7, F8, F10, Esc, Space, Auto-type Command Line)
 window.addEventListener('keydown', (e) => {
   const activeTag = document.activeElement?.tagName;
   const inOtherInput = (activeTag === 'INPUT' || activeTag === 'SELECT') && document.activeElement !== cmdInput;
@@ -1501,6 +1787,7 @@ window.addEventListener('keydown', (e) => {
   if (e.key === 'F7') { e.preventDefault(); toggleSetting('grid', 'tog-grid'); return; }
   if (e.key === 'F8') { e.preventDefault(); toggleSetting('ortho', 'tog-ortho'); return; }
   if (e.key === 'F10') { e.preventDefault(); toggleSetting('polar', 'tog-polar'); return; }
+  if (e.key === 'F12') { e.preventDefault(); toggleSetting('dyn', 'tog-dyn'); return; }
 
   if (e.key === 'Escape') {
     e.preventDefault();
@@ -1516,7 +1803,7 @@ window.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); doSaveNcad(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'o') { e.preventDefault(); doOpenAnyFile(); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'p') { e.preventDefault(); doPlotPdf(); return; }
-  if (e.key === 'Delete' && !cmd.name && selection.size) { e.preventDefault(); startCommand('ERASE'); return; }
+  if (e.key === 'Delete' && !cmd.name && curTab().selection.size) { e.preventDefault(); startCommand('ERASE'); return; }
 
   if (e.key === 'Enter' || (e.key === ' ' && cmd.name !== 'TEXT')) {
     e.preventDefault();
@@ -1531,10 +1818,36 @@ window.addEventListener('keydown', (e) => {
   }
 });
 
-// ===== PANEL PROPERTIES, LAYERS & AUTO-BOQ =====
+// ===== MULTI-TAB UI, PROPERTIES, LAYERS & AUTO-BOQ =====
+function renderDwgTabs() {
+  dwgTabsList.innerHTML = '';
+  tabs.forEach((tab, idx) => {
+    const el = document.createElement('div');
+    el.className = 'dwg-tab' + (idx === activeTabIdx ? ' active' : '');
+    el.innerHTML = `<span>📐 ${tab.name}</span>${tabs.length > 1 ? '<span class="close-tab" title="Tutup Tab">✕</span>' : ''}`;
+    el.addEventListener('click', (ev) => {
+      if (ev.target.classList.contains('close-tab')) {
+        tabs.splice(idx, 1);
+        activeTabIdx = Math.min(activeTabIdx, tabs.length - 1);
+        cancelCommand();
+        syncUI();
+        return;
+      }
+      activeTabIdx = idx;
+      cancelCommand();
+      syncUI();
+    });
+    dwgTabsList.appendChild(el);
+  });
+  docNameEl.textContent = curTab().name;
+  document.querySelectorAll('.sp-tab').forEach(b => b.classList.toggle('active', b.dataset.space === curTab().space));
+}
+
 function syncUI() {
-  statEntities.textContent = `${doc.entities.length} objek`;
-  statSelected.textContent = `${selection.size} dipilih`;
+  const t = curTab();
+  renderDwgTabs();
+  statEntities.textContent = `${t.entities.length} objek`;
+  statSelected.textContent = `${t.selection.size} dipilih`;
   renderLayerUI();
   updatePropsPanel();
   if (document.getElementById('side-boq').classList.contains('active')) updateBoqPanel();
@@ -1542,18 +1855,19 @@ function syncUI() {
 }
 
 function renderLayerUI() {
+  const t = curTab();
   layerSelect.innerHTML = '';
   layersListEl.innerHTML = '';
 
-  for (const l of doc.layers) {
+  for (const l of t.layers) {
     const opt = document.createElement('option');
     opt.value = l.name;
     opt.textContent = `■ ${l.name} (${l.ltype})`;
-    if (l.name === doc.activeLayer) opt.selected = true;
+    if (l.name === t.activeLayer) opt.selected = true;
     layerSelect.appendChild(opt);
 
     const row = document.createElement('div');
-    row.className = 'layer-item' + (l.name === doc.activeLayer ? ' current' : '');
+    row.className = 'layer-item' + (l.name === t.activeLayer ? ' current' : '');
     row.innerHTML = `
       <span class="layer-swatch" style="background:${l.color}"></span>
       <span class="layer-name">${l.name}</span>
@@ -1562,7 +1876,7 @@ function renderLayerUI() {
     row.addEventListener('click', (ev) => {
       if (ev.target.dataset.act === 'vis') { l.visible = !l.visible; syncUI(); return; }
       if (ev.target.dataset.act === 'lock') { l.locked = !l.locked; syncUI(); return; }
-      doc.activeLayer = l.name;
+      t.activeLayer = l.name;
       renderLayerUI();
     });
     layersListEl.appendChild(row);
@@ -1570,12 +1884,13 @@ function renderLayerUI() {
 }
 
 function updatePropsPanel() {
-  statSelected.textContent = `${selection.size} dipilih`;
-  if (selection.size === 0) {
+  const t = curTab();
+  statSelected.textContent = `${t.selection.size} dipilih`;
+  if (t.selection.size === 0) {
     propsBody.innerHTML = '<p class="muted">Tiada objek dipilih.<br>Klik objek atau seret kotak pilihan:<br>• Kiri → Kanan: <strong>Biru (Window)</strong><br>• Kanan → Kiri: <strong>Hijau (Crossing)</strong></p>';
     return;
   }
-  const selEnts = doc.entities.filter(e => selection.has(e.id));
+  const selEnts = t.entities.filter(e => t.selection.has(e.id));
   const first = selEnts[0];
   let extraHtml = '';
   if (selEnts.length === 1) {
@@ -1598,7 +1913,7 @@ function updatePropsPanel() {
     }
   }
 
-  const layerOpts = doc.layers.map(l => `<option value="${l.name}" ${l.name === first.layer ? 'selected' : ''}>${l.name}</option>`).join('');
+  const layerOpts = t.layers.map(l => `<option value="${l.name}" ${l.name === first.layer ? 'selected' : ''}>${l.name}</option>`).join('');
   propsBody.innerHTML = `
     <div class="prop-row"><label>Dipilih</label><input readonly value="${selEnts.length} objek (${first.type.toUpperCase()})" /></div>
     <div class="prop-row"><label>Lapisan</label><select id="prop-layer">${layerOpts}</select></div>
@@ -1624,10 +1939,11 @@ function updatePropsPanel() {
 }
 
 function computeBOQ() {
+  const t = curTab();
   const blockCounts = new Map();
   const lengthByLayer = new Map();
 
-  for (const e of doc.entities) {
+  for (const e of t.entities) {
     if (e.type === 'block') {
       blockCounts.set(e.name, (blockCounts.get(e.name) || 0) + 1);
     } else if (e.type === 'line' || e.type === 'polyline') {
@@ -1668,22 +1984,24 @@ function updateBoqPanel() {
 
 // ===== OPERASI FAIL, DXF, UNDERLAY, BOQ CSV & PLOT PDF =====
 async function doSaveNcad() {
-  const payload = JSON.stringify({ version: APP_VERSION, name: doc.name, layers: doc.layers, entities: doc.entities }, null, 2);
+  const t = curTab();
+  const payload = JSON.stringify({ version: APP_VERSION, name: t.name, layers: t.layers, entities: t.entities }, null, 2);
   if (window.NetCadAPI) {
     const res = await window.NetCadAPI.saveFile({
-      defaultName: doc.name.endsWith('.ncad') ? doc.name : `${doc.name}.ncad`,
+      defaultName: t.name.endsWith('.ncad') ? t.name : `${t.name}.ncad`,
       content: payload,
       filters: [{ name: 'NetCad Project', extensions: ['ncad'] }]
     });
-    if (res) { doc.name = res.name; docNameEl.textContent = res.name; logCmd(`Disimpan: ${res.filePath}`); }
+    if (res) { t.name = res.name; renderDwgTabs(); logCmd(`Disimpan: ${res.filePath}`); }
   } else {
-    downloadBrowserFile(payload, doc.name, 'application/json');
+    downloadBrowserFile(payload, t.name, 'application/json');
   }
 }
 
 async function doExportDxf() {
-  const dxfStr = exportDXF(doc);
-  const base = doc.name.replace(/\.[^.]+$/, '');
+  const t = curTab();
+  const dxfStr = exportDXF(t);
+  const base = t.name.replace(/\.[^.]+$/, '');
   if (window.NetCadAPI) {
     const res = await window.NetCadAPI.saveFile({
       defaultName: `${base}.dxf`,
@@ -1704,26 +2022,23 @@ async function doOpenAnyFile(dxfOnly = false) {
   );
   if (!res) return;
 
-  pushUndo();
+  const newTab = makeNewTabState(res.name, false);
   if (res.ext === '.dxf') {
     const parsed = importDXF(res.content, nextId);
     for (const l of parsed.layers) {
-      if (!doc.layers.find(x => x.name === l.name)) doc.layers.push(l);
+      if (!newTab.layers.find(x => x.name === l.name)) newTab.layers.push(l);
     }
-    doc.entities = parsed.entities;
-    doc.name = res.name;
-    docNameEl.textContent = res.name;
+    newTab.entities = parsed.entities;
     logCmd(`📥 Import DXF berjaya: ${parsed.entities.length} objek.`);
   } else {
     const data = JSON.parse(res.content);
-    doc.layers = data.layers?.length ? data.layers : structuredClone(DEFAULT_LAYERS);
-    doc.entities = data.entities || [];
-    idSeq = Math.max(1, ...doc.entities.map(e => e.id || 0)) + 1;
-    doc.name = res.name;
-    docNameEl.textContent = res.name;
-    logCmd(`📂 Dibuka: ${res.name} (${doc.entities.length} objek).`);
+    newTab.layers = data.layers?.length ? data.layers : structuredClone(DEFAULT_LAYERS);
+    newTab.entities = data.entities || [];
+    idSeq = Math.max(1, ...newTab.entities.map(e => e.id || 0)) + 1;
+    logCmd(`📂 Dibuka: ${res.name} (${newTab.entities.length} objek).`);
   }
-  selection.clear();
+  tabs.push(newTab);
+  activeTabIdx = tabs.length - 1;
   syncUI();
   zoomExtents();
 }
@@ -1734,16 +2049,18 @@ async function doAttachBaseMap() {
   if (!res) return;
   const img = new Image();
   img.onload = () => {
+    const t = curTab();
     const wMm = 60000;
     const hMm = wMm * (img.naturalHeight / img.naturalWidth);
-    doc.underlay = { img, dataUrl: res.content, x: -wMm / 2, y: -hMm / 2, width: wMm, height: hMm, opacity: 0.45 };
-    logCmd(`🗺️ Base Map dimuatkan (${res.name}). Klik "Kalibrasi Skala Peta" untuk tetapkan skala sebenar.`);
+    t.underlay = { img, dataUrl: res.content, x: -wMm / 2, y: -hMm / 2, width: wMm, height: hMm, opacity: 0.45 };
+    logCmd(`🗺️ Base Map dimuatkan (${res.name}). Klik "Kalibrasi Peta" untuk tetapkan skala sebenar.`);
     zoomExtents();
   };
   img.src = res.content;
 }
 
 async function doExportBoqCsv() {
+  const t = curTab();
   const { blockCounts, lengthByLayer } = computeBOQ();
   const rows = [['Kategori', 'Kod / Lapisan', 'Penerangan', 'Kuantiti', 'Unit']];
   for (const [k, v] of blockCounts) {
@@ -1753,7 +2070,7 @@ async function doExportBoqCsv() {
     rows.push(['Panjang Laluan', k, `Jumlah panjang lapisan ${k}`, (mm / 1000).toFixed(2), 'Meter']);
   }
   const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-  const base = doc.name.replace(/\.[^.]+$/, '');
+  const base = t.name.replace(/\.[^.]+$/, '');
   if (window.NetCadAPI) {
     const res = await window.NetCadAPI.saveFile({
       defaultName: `${base}_BOQ.csv`,
@@ -1767,7 +2084,7 @@ async function doExportBoqCsv() {
 }
 
 async function doPlotPdf() {
-  // Jana imej resolusi tinggi pada latar putih (gaya cetakan kejuruteraan)
+  const t = curTab();
   const off = document.createElement('canvas');
   off.width = 2400;
   off.height = 1520;
@@ -1776,7 +2093,7 @@ async function doPlotPdf() {
   g.fillRect(0, 0, off.width, off.height);
 
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const e of doc.entities) {
+  for (const e of t.entities) {
     if (!getLayer(e.layer).visible) continue;
     const bb = getEntityBounds(e);
     minX = Math.min(minX, bb.minX); minY = Math.min(minY, bb.minY);
@@ -1789,10 +2106,10 @@ async function doPlotPdf() {
   const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
   const pXf = (wx, wy) => ({ x: (wx - cx) * pZoom + off.width / 2, y: -(wy - cy) * pZoom + off.height / 2 });
 
-  for (const e of doc.entities) {
+  for (const e of t.entities) {
     const lay = getLayer(e.layer);
     if (!lay.visible) continue;
-    const printLay = { ...lay, color: lay.color === '#ffffff' || lay.color === '#f8fafc' || lay.color === '#e2e8f0' ? '#111827' : lay.color };
+    const printLay = { ...lay, color: ['#ffffff', '#f8fafc', '#e2e8f0'].includes(lay.color) ? '#111827' : lay.color };
     drawEntity(g, e, printLay, false, pXf, pZoom);
   }
 
@@ -1823,7 +2140,7 @@ async function doPlotPdf() {
   </div></body></html>`;
 
   if (window.NetCadAPI) {
-    const base = doc.name.replace(/\.[^.]+$/, '');
+    const base = t.name.replace(/\.[^.]+$/, '');
     const res = await window.NetCadAPI.plotPdf({ html, pageSize: paper, defaultName: `${base}_${paper}.pdf` });
     if (res) logCmd(`🖨️ Plot PDF berjaya disimpan: ${res.filePath}`);
   } else {
@@ -1841,26 +2158,77 @@ function downloadBrowserFile(content, name, mime) {
   setTimeout(() => URL.revokeObjectURL(u), 3000);
 }
 
-// ===== SEMAKAN KEMASKINI GITHUB =====
-async function checkUpdates() {
-  showModal('🚀 Kemaskini NetCad', `Versi dipasang: <strong>v${APP_VERSION}</strong><br><br>Menyemak GitHub Releases...`, []);
+// ===== KEMASKINI 1-KLIK TERUS DALAM WINDOWS APP =====
+function isNewerVer(remote, local) {
+  const r = remote.split('.').map(n => parseInt(n, 10) || 0);
+  const l = local.split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(r.length, l.length); i++) {
+    if ((r[i] || 0) > (l[i] || 0)) return true;
+    if ((r[i] || 0) < (l[i] || 0)) return false;
+  }
+  return false;
+}
+
+async function checkUpdates(silent = false) {
+  if (!silent) {
+    showModal('🚀 Kemaskini NetCad Pro', `Versi dipasang: <strong>v${APP_VERSION}</strong><br><br>Menyemak keluaran terkini di GitHub...`, []);
+  }
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`);
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { Accept: 'application/vnd.github+json' }
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const rel = await res.json();
-    const tag = rel.tag_name || `v${APP_VERSION}`;
-    const exe = (rel.assets || []).find(a => a.name.endsWith('.exe'));
-    const url = exe ? exe.browser_download_url : rel.html_url;
-    const isNew = tag.replace(/^v/i, '') !== APP_VERSION;
-    showModal(
-      '🚀 Kemaskini NetCad',
-      isNew
-        ? `Versi baharu tersedia: <strong>${tag}</strong><br><pre style="white-space:pre-wrap;background:#0d1015;padding:8px;border-radius:4px">${rel.body || ''}</pre>`
-        : `✅ NetCad anda sudah versi terkini (<strong>${tag}</strong>).`,
-      [{ label: '⬇ Muat Turun Installer (.exe)', cls: 'green', onClick: () => window.NetCadAPI ? window.NetCadAPI.openExternal(url) : window.open(url, '_blank') }]
-    );
+    const tag = (rel.tag_name || `v${APP_VERSION}`).trim();
+    const remoteVer = tag.replace(/^v/i, '').split('-')[0];
+    const hasNew = isNewerVer(remoteVer, APP_VERSION);
+    updateDot.classList.toggle('hidden', !hasNew);
+    if (silent) return;
+
+    const assets = rel.assets || [];
+    const preferName = appEnv.isPortable ? 'NetCad-Portable.exe' : 'NetCad-Setup.exe';
+    const chosenAsset = assets.find(a => a.name === preferName) || assets.find(a => a.name.endsWith('.exe'));
+
+    const bodyHtml = `
+      <div>Versi dipasang: <strong>v${APP_VERSION}</strong> (${appEnv.isPortable ? 'Mod Portable' : 'Mod Installed'})</div>
+      <div style="margin-top:8px">${hasNew ? `🎉 <strong>Versi baharu tersedia: ${tag}</strong>` : `✅ <strong>NetCad anda sudah versi terkini (${tag}).</strong>`}</div>
+      ${rel.body ? `<pre style="white-space:pre-wrap;background:#0d1015;padding:9px;border-radius:6px;margin-top:8px;max-height:150px;overflow:auto">${rel.body}</pre>` : ''}
+      <div id="upd-progress-wrap" class="hidden" style="margin-top:10px">
+        <div id="upd-progress-msg" style="font-weight:600;color:#38bdf8;margin-bottom:5px">Menyediakan muat turun...</div>
+        <div style="height:8px;background:#0d1015;border-radius:99px;overflow:hidden;border:1px solid #323844">
+          <div id="upd-progress-bar" style="height:100%;width:0%;background:linear-gradient(90deg,#0284c7,#10b981);transition:width .2s"></div>
+        </div>
+      </div>`;
+
+    const actions = [];
+    if (chosenAsset && window.NetCadAPI?.installUpdate) {
+      actions.push({
+        label: hasNew ? `⬇ Muat Turun & Kemaskini (${chosenAsset.name})` : `🔄 Pasang Semula (${chosenAsset.name})`,
+        cls: 'green',
+        onClick: async (btnEl) => {
+          btnEl.disabled = true;
+          document.getElementById('upd-progress-wrap')?.classList.remove('hidden');
+          window.NetCadAPI.onUpdateProgress(({ pct, msg }) => {
+            const msgEl = document.getElementById('upd-progress-msg');
+            const barEl = document.getElementById('upd-progress-bar');
+            if (msgEl) msgEl.textContent = msg;
+            if (barEl && pct >= 0) barEl.style.width = `${pct}%`;
+            if (pct < 0) btnEl.disabled = false;
+          });
+          await window.NetCadAPI.installUpdate({ url: chosenAsset.browser_download_url, assetName: chosenAsset.name });
+        }
+      });
+    } else if (rel.html_url) {
+      actions.push({
+        label: '🌐 Buka Halaman GitHub Release',
+        cls: '',
+        onClick: () => window.NetCadAPI ? window.NetCadAPI.openExternal(rel.html_url) : window.open(rel.html_url, '_blank')
+      });
+    }
+
+    showModal('🚀 Kemaskini NetCad Pro', bodyHtml, actions);
   } catch (err) {
-    showModal('🚀 Kemaskini NetCad', `Gagal menyemak kemaskini (${err.message}).`, []);
+    if (!silent) showModal('🚀 Kemaskini NetCad Pro', `Gagal menyemak kemaskini (${err.message}). Pastikan komputer bersambung ke internet.`, []);
   }
 }
 
@@ -1872,7 +2240,7 @@ function showModal(title, html, actions) {
     const b = document.createElement('button');
     b.className = `mini-btn ${a.cls || ''}`;
     b.textContent = a.label;
-    b.addEventListener('click', a.onClick);
+    b.addEventListener('click', () => a.onClick(b));
     modalActions.appendChild(b);
   }
   modalBox.classList.remove('hidden');
@@ -1905,6 +2273,14 @@ document.querySelectorAll('.stab').forEach(btn => {
   btn.addEventListener('click', () => switchSideTab(btn.dataset.side));
 });
 
+document.querySelectorAll('.sp-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    curTab().space = btn.dataset.space;
+    document.querySelectorAll('.sp-tab').forEach(b => b.classList.toggle('active', b === btn));
+    render();
+  });
+});
+
 document.querySelectorAll('.rbtn[data-cmd]').forEach(btn => {
   btn.addEventListener('click', () => startCommand(btn.dataset.cmd));
 });
@@ -1914,8 +2290,34 @@ document.querySelectorAll('.rbtn[data-block]').forEach(btn => {
 });
 
 layerSelect.addEventListener('change', () => {
-  doc.activeLayer = layerSelect.value;
+  curTab().activeLayer = layerSelect.value;
   renderLayerUI();
+});
+
+document.getElementById('btn-add-dwg-tab').addEventListener('click', () => {
+  const nt = makeNewTabState(`Drawing_${tabs.length + 1}.ncad`, false);
+  tabs.push(nt);
+  activeTabIdx = tabs.length - 1;
+  cancelCommand();
+  syncUI();
+  zoomExtents();
+});
+
+document.getElementById('vc-top-btn').addEventListener('click', zoomExtents);
+document.getElementById('nav-ze').addEventListener('click', zoomExtents);
+document.getElementById('nav-zin').addEventListener('click', () => { curTab().cam.zoom *= 1.25; render(); });
+document.getElementById('nav-zout').addEventListener('click', () => { curTab().cam.zoom /= 1.25; render(); });
+document.querySelectorAll('.vc-dir').forEach(el => {
+  el.addEventListener('click', () => {
+    const t = curTab();
+    const step = 12000;
+    const dir = el.dataset.vc;
+    if (dir === 'N') t.cam.y += step;
+    if (dir === 'S') t.cam.y -= step;
+    if (dir === 'E') t.cam.x += step;
+    if (dir === 'W') t.cam.x -= step;
+    render();
+  });
 });
 
 document.getElementById('btn-layer-mgr').addEventListener('click', () => switchSideTab('layers'));
@@ -1925,44 +2327,42 @@ document.getElementById('btn-dl-boq').addEventListener('click', doExportBoqCsv);
 document.getElementById('btn-export-boq').addEventListener('click', doExportBoqCsv);
 document.getElementById('btn-attach-map').addEventListener('click', doAttachBaseMap);
 document.getElementById('btn-cal-map').addEventListener('click', () => {
-  if (!doc.underlay) { logCmd('Sila muatkan Base Map dahulu.'); return; }
+  if (!curTab().underlay) { logCmd('Sila muatkan Base Map dahulu.'); return; }
   startCommand('CALMAP');
 });
 
-document.getElementById('btn-draw-fo').addEventListener('click', () => { doc.activeLayer = 'TL-CABLE-FO'; renderLayerUI(); startCommand('PLINE'); });
-document.getElementById('btn-draw-pwr').addEventListener('click', () => { doc.activeLayer = 'TL-CABLE-PWR'; renderLayerUI(); startCommand('PLINE'); });
-document.getElementById('btn-draw-duct').addEventListener('click', () => { doc.activeLayer = 'TL-DUCT'; renderLayerUI(); startCommand('PLINE'); });
+document.getElementById('btn-draw-fo').addEventListener('click', () => { curTab().activeLayer = 'TL-CABLE-FO'; renderLayerUI(); startCommand('PLINE'); });
+document.getElementById('btn-draw-pwr').addEventListener('click', () => { curTab().activeLayer = 'TL-CABLE-PWR'; renderLayerUI(); startCommand('PLINE'); });
+document.getElementById('btn-draw-duct').addEventListener('click', () => { curTab().activeLayer = 'TL-DUCT'; renderLayerUI(); startCommand('PLINE'); });
 
 document.getElementById('btn-add-layer').addEventListener('click', () => {
   const n = prompt('Nama lapisan baharu (cth. TL-PHASE-A):');
   if (!n || !n.trim()) return;
   const clean = n.trim().toUpperCase();
-  if (!doc.layers.find(l => l.name === clean)) {
-    doc.layers.push({ name: clean, color: '#38bdf8', ltype: 'SOLID', lw: 1.5, visible: true, locked: false });
-    doc.activeLayer = clean;
+  const t = curTab();
+  if (!t.layers.find(l => l.name === clean)) {
+    t.layers.push({ name: clean, color: '#38bdf8', ltype: 'SOLID', lw: 1.5, visible: true, locked: false });
+    t.activeLayer = clean;
     syncUI();
   }
 });
 
 document.getElementById('btn-new').addEventListener('click', () => {
-  if (!confirm('Mula lukisan kosong baharu?')) return;
-  pushUndo();
-  doc.entities = [];
-  doc.underlay = null;
-  doc.name = 'Lukisan_Baru.ncad';
-  docNameEl.textContent = doc.name;
-  selection.clear();
+  const nt = makeNewTabState(`Drawing_${tabs.length + 1}.ncad`, false);
+  tabs.push(nt);
+  activeTabIdx = tabs.length - 1;
+  cancelCommand();
   syncUI();
   zoomExtents();
 });
 
 document.getElementById('btn-demo').addEventListener('click', () => {
+  const t = curTab();
   pushUndo();
-  doc.entities = createDemoTrafficJunction(nextId);
-  doc.name = 'Contoh_Smart_Traffic_4Simpang.ncad';
-  docNameEl.textContent = doc.name;
-  selection.clear();
-  logCmd('🚦 Contoh Persimpangan Smart Traffic Light (4-Simpang) dimuatkan. Semak tab Auto-BOQ untuk kiraan automatik!');
+  t.entities = createDemoTrafficJunction(nextId);
+  t.name = 'Smart_Traffic_4Simpang.ncad';
+  t.selection.clear();
+  logCmd('🚦 Contoh Persimpangan Smart Traffic Light (4-Simpang) dimuatkan.');
   syncUI();
   zoomExtents();
 });
@@ -1976,20 +2376,24 @@ document.getElementById('btn-plot').addEventListener('click', doPlotPdf);
 document.getElementById('btn-plot-sheet').addEventListener('click', doPlotPdf);
 document.getElementById('btn-undo').addEventListener('click', doUndo);
 document.getElementById('btn-redo').addEventListener('click', doRedo);
-document.getElementById('btn-update').addEventListener('click', checkUpdates);
+document.getElementById('btn-update').addEventListener('click', () => checkUpdates(false));
 document.getElementById('modal-close').addEventListener('click', () => modalBox.classList.add('hidden'));
 
 document.getElementById('tog-grid').addEventListener('click', () => toggleSetting('grid', 'tog-grid'));
 document.getElementById('tog-ortho').addEventListener('click', () => toggleSetting('ortho', 'tog-ortho'));
 document.getElementById('tog-polar').addEventListener('click', () => toggleSetting('polar', 'tog-polar'));
 document.getElementById('tog-osnap').addEventListener('click', () => toggleSetting('osnap', 'tog-osnap'));
+document.getElementById('tog-dyn').addEventListener('click', () => toggleSetting('dyn', 'tog-dyn'));
 document.getElementById('tog-lwt').addEventListener('click', () => toggleSetting('lwt', 'tog-lwt'));
 
-// Mula dengan Contoh Persimpangan Smart Traffic Light supaya terus sedia diuji
-doc.entities = createDemoTrafficJunction(nextId);
-doc.name = 'Smart_Traffic_4Simpang.ncad';
-docNameEl.textContent = doc.name;
-resizeCanvas();
-syncUI();
-zoomExtents();
-logCmd(`NetCad Pro v${APP_VERSION} sedia. Taip arahan AutoCAD (L, PL, C, O, TR, M, CO, RO, MI, DLI, DI, ZE, BOQ) atau klik tab Traffic & Infra.`);
+// Mula aplikasi
+(async () => {
+  if (window.NetCadAPI?.getEnv) {
+    try { appEnv = await window.NetCadAPI.getEnv(); } catch (_) {}
+  }
+  resizeCanvas();
+  syncUI();
+  zoomExtents();
+  logCmd(`NetCad Pro v${APP_VERSION} sedia. Arahan: L, PL, C, REC, F (Fillet), AR (Array), O, TR, M, CO, RO, MI, DLI, DI, ZE, PHASE, BOQ.`);
+  setTimeout(() => checkUpdates(true), 2500);
+})();

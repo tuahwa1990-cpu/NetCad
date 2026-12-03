@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ms">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NetCad Pro — Smart Traffic & Engineering CAD</title>
+</head>
+<body>
+  <!-- TOP APPLICATION BAR -->
+  <div class="title-strip">
+    <div class="app-brand">
+      <span class="nc-badge">NC</span>
+      <strong>NetCad</strong>
+      <span class="doc-name" id="doc-name">Persimpangan_Baru.ncad</span>
+    </div>
+    <div class="quick-access">
+      <button class="qa-btn" id="btn-new" title="Lukisan Baharu (Ctrl+N)">📄 Baru</button>
+      <button class="qa-btn" id="btn-open" title="Buka .ncad / .dxf (Ctrl+O)">📂 Buka</button>
+      <button class="qa-btn" id="btn-save" title="Simpan .ncad (Ctrl+S)">💾 Simpan</button>
+      <button class="qa-btn" id="btn-export-dxf" title="Eksport AutoCAD .DXF">📐 Eksport DXF</button>
+      <button class="qa-btn" id="btn-plot" title="Plot ke PDF (Ctrl+P)">🖨️ Plot PDF</button>
+      <span class="sep"></span>
+      <button class="qa-btn" id="btn-undo" title="Undo (Ctrl+Z)">↩</button>
+      <button class="qa-btn" id="btn-redo" title="Redo (Ctrl+Y)">↪</button>
+    </div>
+    <div class="right-strip">
+      <button class="qa-btn accent" id="btn-demo" title="Muat Contoh Pelan Smart Traffic Light">🚦 Contoh Persimpangan</button>
+      <button class="qa-btn" id="btn-update" title="Semak Kemaskini NetCad">🔄 <span id="ver-badge">v1.0.0</span></button>
+    </div>
+  </div>
+
+  <!-- RIBBON TABS -->
+  <div class="ribbon-tabs">
+    <button class="rtab active" data-tab="home">Home</button>
+    <button class="rtab" data-tab="traffic">Traffic &amp; Infra</button>
+    <button class="rtab" data-tab="output">Insert &amp; Output</button>
+  </div>
+
+  <!-- RIBBON PANELS -->
+  <div class="ribbon-body">
+    <!-- TAB HOME (SUSUN ATUR AUTOCAD) -->
+    <div class="ribbon-pane active" id="pane-home">
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn big" data-cmd="LINE" title="Line (L)"><span>╱</span>Line<small>L</small></button>
+          <button class="rbtn big" data-cmd="PLINE" title="Polyline (PL)"><span>⟋</span>Polyline<small>PL</small></button>
+          <button class="rbtn big" data-cmd="CIRCLE" title="Circle (C)"><span>◯</span>Circle<small>C</small></button>
+          <button class="rbtn big" data-cmd="ARC" title="Arc 3-Point (A)"><span>⌒</span>Arc<small>A</small></button>
+          <button class="rbtn" data-cmd="RECT" title="Rectangle (REC)">▭ Rect <small>REC</small></button>
+          <button class="rbtn" data-cmd="HATCH" title="Hatch / Isian (H)">▨ Hatch <small>H</small></button>
+        </div>
+        <div class="rgroup-title">Draw</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn" data-cmd="MOVE" title="Move (M)">✥ Move <small>M</small></button>
+          <button class="rbtn" data-cmd="COPY" title="Copy (CO)">❐ Copy <small>CO</small></button>
+          <button class="rbtn" data-cmd="ROTATE" title="Rotate (RO)">↻ Rotate <small>RO</small></button>
+          <button class="rbtn" data-cmd="MIRROR" title="Mirror (MI)">⧓ Mirror <small>MI</small></button>
+          <button class="rbtn" data-cmd="OFFSET" title="Offset (O)">⫴ Offset <small>O</small></button>
+          <button class="rbtn" data-cmd="TRIM" title="Quick Trim (TR)">✂ Trim <small>TR</small></button>
+          <button class="rbtn" data-cmd="SCALE" title="Scale (SC)">⤢ Scale <small>SC</small></button>
+          <button class="rbtn" data-cmd="EXPLODE" title="Explode (X)">💥 Explode <small>X</small></button>
+          <button class="rbtn danger" data-cmd="ERASE" title="Erase (E / Del)">🗑 Erase <small>E</small></button>
+        </div>
+        <div class="rgroup-title">Modify</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn big" data-cmd="TEXT" title="Text (T)"><span>A</span>Text<small>T</small></button>
+          <button class="rbtn big" data-cmd="DIMLINEAR" title="Dim Linear (DLI)"><span>↔</span>Linear<small>DLI</small></button>
+          <button class="rbtn" data-cmd="DIMALIGNED" title="Dim Aligned (DAL)">⤢ Aligned <small>DAL</small></button>
+          <button class="rbtn" data-cmd="DIMRADIUS" title="Dim Radius (DRA)">⊘ Radius <small>DRA</small></button>
+        </div>
+        <div class="rgroup-title">Annotation</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns layer-box">
+          <select id="active-layer-select" title="Active Layer"></select>
+          <div class="layer-mini-row">
+            <button class="rbtn" id="btn-layer-mgr">▤ Layer Properties (LA)</button>
+          </div>
+        </div>
+        <div class="rgroup-title">Layers</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn" data-cmd="DIST" title="Measure Distance (DI)">📏 Dist <small>DI</small></button>
+          <button class="rbtn" data-cmd="AREA" title="Measure Area (AA)">⬡ Area <small>AA</small></button>
+          <button class="rbtn" data-cmd="ZE" title="Zoom Extents (ZE)">🔍 Extents <small>ZE</small></button>
+        </div>
+        <div class="rgroup-title">Utilities</div>
+      </div>
+    </div>
+
+    <!-- TAB TRAFFIC & INFRA -->
+    <div class="ribbon-pane" id="pane-traffic">
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn big" data-block="TL-PRIMARY"><span>🚦</span>Tiang Primer</button>
+          <button class="rbtn big" data-block="TL-CANTILEVER"><span>↱</span>Cantilever</button>
+          <button class="rbtn big" data-block="TL-CONTROLLER"><span>🗄️</span>Controller</button>
+          <button class="rbtn big" data-block="TL-LOOP"><span>▭</span>Inductive Loop</button>
+          <button class="rbtn big" data-block="TL-AI-CAM"><span>📹</span>AI Cam/Radar</button>
+          <button class="rbtn" data-block="TL-PED">🚶 Pejalan Kaki</button>
+          <button class="rbtn" data-block="TL-FEEDER">⚡ Feeder TNB</button>
+          <button class="rbtn" data-block="TL-MANHOLE">▣ Manhole/JB</button>
+        </div>
+        <div class="rgroup-title">Simbol Smart Traffic Light (Skala mm)</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn" data-block="ARROW-S">⬆ Lorong Terus</button>
+          <button class="rbtn" data-block="ARROW-L">↰ Belok Kiri</button>
+          <button class="rbtn" data-block="ARROW-R">↱ Belok Kanan</button>
+          <button class="rbtn" id="btn-draw-fo">🟢 Kabel Fibre (PL)</button>
+          <button class="rbtn" id="btn-draw-pwr">🟠 Kabel Kuasa (PL)</button>
+          <button class="rbtn" id="btn-draw-duct">🔵 Ducting HDPE (PL)</button>
+        </div>
+        <div class="rgroup-title">Laluan Kabel &amp; Penanda Jalan</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn big" id="btn-boq-open"><span>📊</span>Auto-BOQ<small>Kira Kuantiti</small></button>
+          <button class="rbtn big" id="btn-attach-map"><span>🗺️</span>Base Map<small>Underlay</small></button>
+          <button class="rbtn" id="btn-cal-map">📏 Kalibrasi Skala Peta</button>
+          <label class="r-inline">Skala Blok:
+            <input type="number" id="block-scale-input" value="1" step="0.5" min="0.1" max="50" />
+          </label>
+        </div>
+        <div class="rgroup-title">Projek Berskala Besar &amp; BQ</div>
+      </div>
+    </div>
+
+    <!-- TAB INSERT & OUTPUT -->
+    <div class="ribbon-pane" id="pane-output">
+      <div class="rgroup">
+        <div class="rgroup-btns">
+          <button class="rbtn big" id="btn-import-dxf"><span>📥</span>Import DXF<small>AutoCAD</small></button>
+          <button class="rbtn big" id="btn-export-dxf2"><span>📤</span>Export DXF<small>AutoCAD</small></button>
+          <button class="rbtn big" id="btn-export-boq"><span>📑</span>Export BOQ<small>Excel CSV</small></button>
+          <button class="rbtn big" id="btn-plot-sheet"><span>🖨️</span>Plot PDF<small>A3 / A1</small></button>
+        </div>
+        <div class="rgroup-title">Fail &amp; Cetakan</div>
+      </div>
+
+      <div class="rgroup">
+        <div class="rgroup-btns titleblock-fields">
+          <input id="tb-project" type="text" value="CADANGAN SISTEM LAMPU ISYARAT PINTAR (AI TRAFFIC)" placeholder="Tajuk Projek" />
+          <input id="tb-dwgno" type="text" value="JKR/TL/2026/001-REV0" placeholder="No. Lukisan" />
+          <input id="tb-author" type="text" value="Jurutera Projek" placeholder="Dilukis Oleh" />
+          <select id="tb-paper">
+            <option value="A3" selected>Kertas A3 Landskap</option>
+            <option value="A4">Kertas A4 Landskap</option>
+            <option value="A2">Kertas A2 Landskap</option>
+          </select>
+        </div>
+        <div class="rgroup-title">Maklumat Title Block Cetakan</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN WORKSPACE -->
+  <div class="workspace">
+    <!-- LEFT SIDE PANEL (PROPERTIES / LAYERS / BOQ) -->
+    <aside class="side-panel" id="side-panel">
+      <div class="side-tabs">
+        <button class="stab active" data-side="props">Properties</button>
+        <button class="stab" data-side="layers">Layers</button>
+        <button class="stab" data-side="boq">Auto-BOQ</button>
+      </div>
+
+      <div class="side-content active" id="side-props">
+        <div id="props-body" class="props-body">
+          <p class="muted">Tiada objek dipilih.<br>Klik objek atau seret kotak pilihan (Biru = Window, Hijau = Crossing).</p>
+        </div>
+      </div>
+
+      <div class="side-content" id="side-layers">
+        <div class="side-toolbar">
+          <button class="mini-btn" id="btn-add-layer">+ Tambah Lapisan</button>
+        </div>
+        <div id="layers-list" class="layers-list"></div>
+      </div>
+
+      <div class="side-content" id="side-boq">
+        <div class="side-toolbar">
+          <button class="mini-btn" id="btn-refresh-boq">🔄 Kira Semula</button>
+          <button class="mini-btn green" id="btn-dl-boq">⬇ Eksport CSV</button>
+        </div>
+        <div id="boq-body" class="boq-body"></div>
+      </div>
+    </aside>
+
+    <!-- MODEL SPACE CANVAS -->
+    <div class="canvas-wrap" id="canvas-wrap">
+      <canvas id="cad-canvas"></canvas>
+
+      <!-- DYNAMIC INPUT HUD -->
+      <div id="dyn-hud" class="dyn-hud hidden"></div>
+
+      <!-- AUTOCAD COMMAND LINE -->
+      <div class="cmd-container">
+        <div id="cmd-log" class="cmd-log"></div>
+        <div class="cmd-bar">
+          <span id="cmd-prompt" class="cmd-prompt">Command:</span>
+          <input id="cmd-input" type="text" autocomplete="off" spellcheck="false" placeholder="Taip arahan (L, PL, C, REC, O, TR, M, CO, RO, MI, DLI, DI, ZE, BOQ)..." />
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOTTOM STATUS BAR (AUTOCAD STYLE) -->
+  <footer class="status-bar">
+    <div class="status-left">
+      <span class="coord-box" id="coord-readout">X: 0.0   Y: 0.0   (mm)</span>
+      <span class="stat-pill" id="stat-entities">0 objek</span>
+      <span class="stat-pill" id="stat-selected">0 dipilih</span>
+    </div>
+    <div class="status-toggles">
+      <button class="stog active" id="tog-grid" title="Display Grid (F7)">GRID <span>F7</span></button>
+      <button class="stog" id="tog-ortho" title="Ortho Mode (F8)">ORTHO <span>F8</span></button>
+      <button class="stog active" id="tog-polar" title="Polar Tracking (F10)">POLAR <span>F10</span></button>
+      <button class="stog active" id="tog-osnap" title="Object Snap (F3)">OSNAP <span>F3</span></button>
+      <button class="stog active" id="tog-lwt" title="Lineweight">LWT</button>
+    </div>
+  </footer>
+
+  <!-- MODAL UPDATE / DIALOG -->
+  <div id="modal-box" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="modal-title">Maklumat</h3>
+        <button id="modal-close" class="close-x">✕</button>
+      </div>
+      <div id="modal-body" class="modal-body"></div>
+      <div id="modal-actions" class="modal-actions"></div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/cad.js"></script>
+</body>
+</html>

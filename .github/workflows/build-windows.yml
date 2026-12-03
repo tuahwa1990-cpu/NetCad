@@ -1,0 +1,59 @@
+name: Build NetCad Windows EXE
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Read Version
+        id: meta
+        shell: bash
+        run: |
+          VER=$(node -p "require('./package.json').version")
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Install dependencies & Build Windows EXE
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: |
+          npm install
+          npm run build:win
+
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: NetCad-Windows-v${{ steps.meta.outputs.version }}
+          path: |
+            release/NetCad-Portable.exe
+            release/NetCad-Setup.exe
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
+          body: |
+            - Antaramuka & arahan 1:1 AutoCAD (Command Line, OSNAP F3, Grid F7, Ortho F8, Polar F10, Window/Crossing Selection)
+            - Alat lengkap: Line, Polyline, Circle, Arc, Rect, Hatch, Move, Copy, Rotate, Mirror, Scale, Offset, Quick Trim, Explode, Dimension, Dist & Area
+            - Pustaka Smart Traffic Light & Infrastruktur (Tiang Primer, Cantilever, Controller, Loop Detector, AI Cam/Radar, Feeder Pillar, Manhole)
+            - Auto-BOQ (kira kuantiti blok + jumlah panjang kabel/ducting dalam meter) & eksport Excel CSV
+            - Import/Export AutoCAD .DXF, Underlay Base Map + Kalibrasi Skala, dan Plot PDF (A3/A4/A2) dengan Title Block
+          files: |
+            release/NetCad-Portable.exe
+            release/NetCad-Setup.exe
+          make_latest: true

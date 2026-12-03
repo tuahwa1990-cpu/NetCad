@@ -1,6 +1,7 @@
 import './style.css';
 import { initNetCadV12 } from './v12-pro.js';
 import { initNetCadV13 } from './v13-autocad-flow.js';
+import { applyV121Fixes } from './v12-fix.js';
 let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
@@ -1218,7 +1219,7 @@ function render() {
   ctx.clearRect(0, 0, W, H);
 
   if (t.space === 'layout') {
-    renderPaperSpaceLayout(W, H);
+    renderPaperSpaceLayoutFn(W, H);
     return;
   }
 
@@ -1339,7 +1340,7 @@ function render() {
   }
 }
 
-function renderPaperSpaceLayout(W, H) {
+let renderPaperSpaceLayoutFn = function(W, H) {
   const t = curTab();
   ctx.fillStyle = '#252a34';
   ctx.fillRect(0, 0, W, H);
@@ -2416,6 +2417,11 @@ v12 = initNetCadV12({
   if (window.NetCadAPI?.getEnv) {
     try { appEnv = await window.NetCadAPI.getEnv(); } catch (_) {}
   }
+  applyV121Fixes({
+    ctx, curTab, getLayer, getEntityBounds, drawEntity, zoomExtents, syncUI, render, startCommand,
+    renderPaperSpaceLayout: renderPaperSpaceLayoutFn,
+    setRenderPaperSpaceLayout: (fn) => { renderPaperSpaceLayoutFn = fn; }
+  });
   resizeCanvas();
   syncUI();
   zoomExtents();

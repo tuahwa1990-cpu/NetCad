@@ -2,6 +2,8 @@ import './style.css';
 import { initNetCadV12 } from './v12-pro.js';
 import { initNetCadV13 } from './v13-autocad-flow.js';
 import { applyV121Fixes } from './v12-fix.js';
+import { applyAutoCadSave } from './v12-save-dxf.js';
+let v12Save = {};
 let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
@@ -418,6 +420,7 @@ function startCommand(rawName, extra = {}) {
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (v12.startCommand && v12.startCommand(name)) return;
   if (v13.startCommand && v13.startCommand(name)) return;
+  if (v12Save.startCommand && v12Save.startCommand(name)) return;
   if (name === 'ZE') { zoomExtents(); return; }
   if (name === 'UNDO') { doUndo(); return; }
   if (name === 'REDO') { doRedo(); return; }
@@ -1995,6 +1998,7 @@ function updateBoqPanel() {
 
 // ===== OPERASI FAIL, DXF, UNDERLAY, BOQ CSV & PLOT PDF =====
 async function doSaveNcad() {
+  if (v12Save.saveAsDxf) { return v12Save.saveAsDxf(); }
   const t = curTab();
   const payload = JSON.stringify({ version: APP_VERSION, name: t.name, layers: t.layers, entities: t.entities }, null, 2);
   if (window.NetCadAPI) {
@@ -2417,6 +2421,9 @@ v12 = initNetCadV12({
   if (window.NetCadAPI?.getEnv) {
     try { appEnv = await window.NetCadAPI.getEnv(); } catch (_) {}
   }
+  v12Save = applyAutoCadSave({
+    curTab, syncUI, logCmd, ALIASES, exportDXF, downloadBrowserFile
+  });
   applyV121Fixes({
     ctx, curTab, getLayer, getEntityBounds, drawEntity, zoomExtents, syncUI, render, startCommand,
     renderPaperSpaceLayout: renderPaperSpaceLayoutFn,

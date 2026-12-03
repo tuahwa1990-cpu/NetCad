@@ -8,7 +8,7 @@
     "dev": "vite",
     "build:web": "vite build",
     "build:icon": "node scripts/gen-icon.mjs",
-    "build:win": "npm run build:icon && npm run build:web && electron-builder --win"
+    "build:win": "npm run build:icon && npm run build:web && electron-builder --win --publish never"
   },
   "dependencies": {},
   "devDependencies": {
@@ -19,6 +19,7 @@
   "build": {
     "appId": "com.netcad.pro",
     "productName": "NetCad",
+    "publish": null,
     "directories": {
       "output": "release"
     },
@@ -29,6 +30,7 @@
     ],
     "win": {
       "icon": "build/icon.png",
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "portable",

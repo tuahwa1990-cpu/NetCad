@@ -211,8 +211,8 @@ export function createDemoTrafficJunction(nextId) {
 
   // Dimensi & Label
   add({ type: 'dim', layer: 'DIM', x1: -W, y1: -26000, x2: W, y2: -26000, px: 0, py: -29000, aligned: false });
-  add({ type: 'text', layer: 'TEXT', x: -26000, y: 16000, text: 'PELAN SUSUN ATUR SMART TRAFFIC LIGHT (UNIT: MM)', h: 1100, rot: 0 });
-  add({ type: 'text', layer: 'TEXT', x: 11500, y: 13800, text: 'SMART AI CONTROLLER & TNB FEEDER', h: 650, rot: 0 });
+  add({ type: 'text', layer: 'TEXT', x: -32000, y: 34200, text: 'PELAN SUSUN ATUR SMART TRAFFIC LIGHT (UNIT: MM)', h: 1100, rot: 0 });
+  add({ type: 'text', layer: 'TEXT', x: 11500, y: 14800, text: 'SMART AI CONTROLLER & TNB FEEDER', h: 650, rot: 0 });
 
   return ents;
 }

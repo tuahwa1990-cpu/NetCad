@@ -48,9 +48,10 @@ jobs:
           tag_name: v${{ steps.meta.outputs.version }}
           name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
           body: |
-            - Kemaskini 1-klik terus dari dalam tetingkap Windows (muat turun + ganti Portable/Setup automatik)
-            - Paparan moden AutoCAD 2026: Multi-Tab Drawing, ViewCube & Navigation Bar, serta Model / Layout1 (Paper Space)
-            - Alat baharu: Fillet (F), Rectangular Array (AR), dan Jadual Fasa Lampu Isyarat JKR (PHASE)
+            - Pembaikan UI Laptop: Ribbon padat tanpa terpotong, scrollbar gelap nipis, panel kiri boleh sorok (Ctrl+1) & suntingan penuh Layers (warna/garisan/ketebalan)
+            - Auto-BOQ Pro: Harga seunit (RM) boleh sunting, jumlah anggaran kos projek & pilihan slack kabel (+0% hingga +20%)
+            - Penjana Legend 1-Klik (LEGEND) & Penjana Single Line Diagram Automatik (SLD) lengkap cadangan saiz kabel dan susutan voltan
+            - Alat baharu: Extend (EX), Chamfer (CH), Auto-Complete Command Line & Menu Klik Kanan
           files: |
             release/NetCad-Portable.exe
             release/NetCad-Setup.exe

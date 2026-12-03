@@ -1,8 +1,10 @@
 import './style.css';
+import { initNetCadV12 } from './v12-pro.js';
+let v12 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
 let idSeq = 1;
@@ -412,6 +414,7 @@ function cancelCommand(clearSel = false) {
 function startCommand(rawName, extra = {}) {
   const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
+  if (v12.startCommand && v12.startCommand(name)) return;
   if (name === 'ZE') { zoomExtents(); return; }
   if (name === 'UNDO') { doUndo(); return; }
   if (name === 'REDO') { doRedo(); return; }
@@ -522,6 +525,7 @@ function handlePointInput(pt) {
   const t = curTab();
   const c = cmd.name;
   if (!c) return;
+  if (v12.handlePoint && v12.handlePoint(pt)) { render(); return; }
 
   if (c === 'LINE') {
     if (cmd.pts.length === 0) {
@@ -786,6 +790,7 @@ function handleCommandEnter(rawText) {
   }
 
   if (cmd.name) {
+    if (v12.handleEnter && v12.handleEnter(txt)) return;
     if (cmd.name === 'TEXT' && cmd.pts.length === 1) {
       pushUndo();
       t.entities.push({ id: nextId(), type: 'text', layer: 'TEXT', x: cmd.pts[0].x, y: cmd.pts[0].y, h: Math.max(300, 16 / t.cam.zoom), rot: 0, text: txt });
@@ -1635,7 +1640,7 @@ function drawUcsIcon(W, H) {
 canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
   if (cmd.name) handleCommandEnter('');
-  else if (lastCommandName) startCommand(lastCommandName);
+  else if (v12.onContextMenu) v12.onContextMenu(e);
 });
 
 canvas.addEventListener('mousedown', (e) => {
@@ -1855,6 +1860,7 @@ function syncUI() {
 }
 
 function renderLayerUI() {
+  if (v12.renderLayerUI) { v12.renderLayerUI(); return; }
   const t = curTab();
   layerSelect.innerHTML = '';
   layersListEl.innerHTML = '';
@@ -1956,6 +1962,7 @@ function computeBOQ() {
 }
 
 function updateBoqPanel() {
+  if (v12.updateBoqPanel) { v12.updateBoqPanel(); return; }
   const { blockCounts, lengthByLayer } = computeBOQ();
   let html = '<div class="boq-sec-title">🚦 Kuantiti Peralatan / Blok</div>';
   if (!blockCounts.size) {
@@ -2060,6 +2067,7 @@ async function doAttachBaseMap() {
 }
 
 async function doExportBoqCsv() {
+  if (v12.exportBoqCsv) { return v12.exportBoqCsv(); }
   const t = curTab();
   const { blockCounts, lengthByLayer } = computeBOQ();
   const rows = [['Kategori', 'Kod / Lapisan', 'Penerangan', 'Kuantiti', 'Unit']];
@@ -2385,6 +2393,16 @@ document.getElementById('tog-polar').addEventListener('click', () => toggleSetti
 document.getElementById('tog-osnap').addEventListener('click', () => toggleSetting('osnap', 'tog-osnap'));
 document.getElementById('tog-dyn').addEventListener('click', () => toggleSetting('dyn', 'tog-dyn'));
 document.getElementById('tog-lwt').addEventListener('click', () => toggleSetting('lwt', 'tog-lwt'));
+
+v12 = initNetCadV12({
+  tabs, getTabIdx: () => activeTabIdx, setTabIdx: (i) => { activeTabIdx = i; },
+  curTab, nextId, makeNewTabState, pushUndo, syncUI, render, zoomExtents, resizeCanvas,
+  getLayer, hitTestEntity, entityToSegments, lineIntersect, startCommand, cancelCommand,
+  logCmd, setPrompt, getCmd: () => cmd, setCmd: (v) => { cmd = v; },
+  getLastCmd: () => lastCommandName, setLastCmd: (v) => { lastCommandName = v; },
+  ALIASES, TRAFFIC_BLOCKS, cmdInput, canvas, layersListEl, layerSelect, boqBody,
+  switchSideTab, downloadBrowserFile, updatePropsPanel
+});
 
 // Mula aplikasi
 (async () => {

@@ -1,6 +1,7 @@
 import './style.css';
 import { initNetCadV12 } from './v12-pro.js';
-let v12 = {};
+import { initNetCadV13 } from './v13-autocad-flow.js';
+let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
@@ -415,6 +416,7 @@ function startCommand(rawName, extra = {}) {
   const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (v12.startCommand && v12.startCommand(name)) return;
+  if (v13.startCommand && v13.startCommand(name)) return;
   if (name === 'ZE') { zoomExtents(); return; }
   if (name === 'UNDO') { doUndo(); return; }
   if (name === 'REDO') { doRedo(); return; }
@@ -526,6 +528,7 @@ function handlePointInput(pt) {
   const c = cmd.name;
   if (!c) return;
   if (v12.handlePoint && v12.handlePoint(pt)) { render(); return; }
+  if (v13.handlePoint && v13.handlePoint(pt)) { render(); return; }
 
   if (c === 'LINE') {
     if (cmd.pts.length === 0) {
@@ -2394,6 +2397,10 @@ document.getElementById('tog-osnap').addEventListener('click', () => toggleSetti
 document.getElementById('tog-dyn').addEventListener('click', () => toggleSetting('dyn', 'tog-dyn'));
 document.getElementById('tog-lwt').addEventListener('click', () => toggleSetting('lwt', 'tog-lwt'));
 
+v13 = initNetCadV13({
+  curTab, nextId, pushUndo, syncUI, hitTestEntity, startCommand, setPrompt, logCmd,
+  getCmd: () => cmd, setCmd: (v) => { cmd = v; }, setLastCmd: (v) => { lastCommandName = v; }, ALIASES
+});
 v12 = initNetCadV12({
   tabs, getTabIdx: () => activeTabIdx, setTabIdx: (i) => { activeTabIdx = i; },
   curTab, nextId, makeNewTabState, pushUndo, syncUI, render, zoomExtents, resizeCanvas,

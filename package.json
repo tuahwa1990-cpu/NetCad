@@ -1,6 +1,6 @@
 {
   "name": "netcad",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "NetCad Pro - Smart Traffic & Engineering CAD for Windows",
   "main": "electron/main.cjs",
   "type": "module",

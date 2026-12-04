@@ -48,9 +48,9 @@ jobs:
           tag_name: v${{ steps.meta.outputs.version }}
           name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
           body: |
-            - Sokongan Dwibahasa Penuh: Bahasa Melayu & English (butang 🌐 BM / EN atau arahan LANG)
-            - Fasa 2 Kerja Berat: XREF (Rujukan DXF & Imej Latar + Fade), ALIGN (AL jajar & skala 2-titik) & UCS (Putar Paksi Jalan Senget)
-            - Geometri & Trafik Lanjutan: PEDIT (PE + Global Width), DIVIDE (DIV), MEASURE (ME), Hatch Poligon Pro (SOLID/ANSI31/CROSS) & Penjana Phasing Diagram + Aspect Table Interaktif
+            - Pembaikan Penuh Dwibahasa (BM / EN): Hapus ralat substring (tiada lagi "Garisanar" atau "4Saveg.ncad")
+            - Terjemahan masa nyata (MutationObserver) untuk Properties, Layers, BOQ Pro, Status Bar & semua dialog dalam mod English
+            - Kekalkan istilah piawai AutoCAD pada Ribbon (Line, Linear, Move, Copy, Rotate, Mirror, Scale, Erase) dalam mod Bahasa Melayu
           files: |
             release/NetCad-Portable.exe
             release/NetCad-Setup.exe

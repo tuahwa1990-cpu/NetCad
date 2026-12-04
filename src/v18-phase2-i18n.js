@@ -1,4 +1,5 @@
 import { TRAFFIC_BLOCKS } from './blocks.js';
+import { createI18n } from './i18n.js';
 
 const DICT = [
   ['Simulasi Kinrara 5A', 'Kinrara 5A Sim'],
@@ -42,46 +43,13 @@ export function initNetCadV18(api) {
   });
 
   // 1. Sistem Dwibahasa BM <-> EN (tanpa rosakkan struktur DOM)
-  const translateStr = (s, toEn) => {
-    let out = s;
-    for (const [bm, en] of DICT) {
-      out = toEn ? out.split(bm).join(en) : out.split(en).join(bm);
-    }
-    return out;
-  };
-
+  const i18n = createI18n(lang);
   const applyLanguage = (newLang, silent = false) => {
     lang = newLang === 'en' ? 'en' : 'bm';
-    localStorage.setItem('netcad_lang', lang);
+    i18n.setLang(lang);
     const btn = document.getElementById('btn-lang-toggle');
     if (btn) btn.textContent = lang === 'en' ? '🌐 EN' : '🌐 BM';
-
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      const p = node.parentElement;
-      if (!p || ['SCRIPT', 'STYLE', 'CANVAS'].includes(p.tagName)) continue;
-      if (p.closest('#cmd-log')) continue;
-      const val = node.nodeValue;
-      if (!val || !val.trim()) continue;
-      if (!p.dataset.bmText && node === p.firstChild && p.childNodes.length === 1) {
-        p.dataset.bmText = val;
-      }
-      if (lang === 'bm' && p.dataset.bmText && p.childNodes.length === 1) {
-        node.nodeValue = p.dataset.bmText;
-      } else {
-        const next = translateStr(val, lang === 'en');
-        if (next !== val) node.nodeValue = next;
-      }
-    }
-    const ci = document.getElementById('cmd-input');
-    if (ci) {
-      ci.placeholder = tr(
-        'Taip arahan (L, PL, M, S, ML, ED, B, XREF, AL, PE, DIV, ME, HP, UCS, PHASING, PLOT)...',
-        'Type command (L, PL, M, S, ML, ED, B, XREF, AL, PE, DIV, ME, HP, UCS, PHASING, PLOT)...'
-      );
-    }
-    if (!silent) api.logCmd(tr('🌐 Bahasa antaramuka ditukar ke Bahasa Melayu.', '🌐 Interface language switched to English.'));
+    if (!silent) api.logCmd(tr('🌐 Bahasa antaramuka: Bahasa Melayu (istilah piawai AutoCAD dikekalkan).', '🌐 Interface language switched to English.'));
   };
 
   // Helper Modal

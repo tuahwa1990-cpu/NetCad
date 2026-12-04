@@ -16,7 +16,7 @@ let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.8.1';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
 let idSeq = 1;

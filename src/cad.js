@@ -1,6 +1,8 @@
 import './style.css';
 import { initNetCadV12 } from './v12-pro.js';
 import { initNetCadV14 } from './v14-autocad-pro.js';
+import { initNetCadV16 } from './v16-benchmark-pack.js';
+let v16 = {};
 let v14 = {};
 import { initNetCadV13 } from './v13-autocad-flow.js';
 import { applyV121Fixes } from './v12-fix.js';
@@ -10,7 +12,7 @@ let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.4.0';
+const APP_VERSION = '1.6.0';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
 let idSeq = 1;
@@ -422,6 +424,7 @@ function startCommand(rawName, extra = {}) {
   const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (v12.startCommand && v12.startCommand(name)) return;
+  if (v16.startCommand && v16.startCommand(name)) return;
   if (v14.startCommand && v14.startCommand(name)) return;
   if (v13.startCommand && v13.startCommand(name)) return;
   if (v12Save.startCommand && v12Save.startCommand(name)) return;
@@ -536,6 +539,7 @@ function handlePointInput(pt) {
   const c = cmd.name;
   if (!c) return;
   if (v12.handlePoint && v12.handlePoint(pt)) { render(); return; }
+  if (v16.handlePoint && v16.handlePoint(pt)) { render(); return; }
   if (v14.handlePoint && v14.handlePoint(pt)) { render(); return; }
   if (v13.handlePoint && v13.handlePoint(pt)) { render(); return; }
 
@@ -779,6 +783,7 @@ function handleCommandEnter(rawText) {
   const txt = rawText.trim();
 
   if (!txt) {
+    if (v16.handleEmptyEnter && v16.handleEmptyEnter()) return;
     if (v14.handleEmptyEnter && v14.handleEmptyEnter()) return;
     if (!cmd.name) {
       if (lastCommandName) startCommand(lastCommandName);
@@ -804,6 +809,7 @@ function handleCommandEnter(rawText) {
 
   if (cmd.name) {
     if (v12.handleEnter && v12.handleEnter(txt)) return;
+    if (v16.handleEnter && v16.handleEnter(txt)) return;
     if (v14.handleEnter && v14.handleEnter(txt)) return;
     if (cmd.name === 'TEXT' && cmd.pts.length === 1) {
       pushUndo();
@@ -1229,6 +1235,7 @@ function render() {
   ctx.clearRect(0, 0, W, H);
 
   if (t.space === 'layout') {
+    if (v16.renderLayout) { v16.renderLayout(W, H); return; }
     if (v14.renderLayout) { v14.renderLayout(W, H); return; }
     renderPaperSpaceLayoutFn(W, H);
     return;
@@ -1299,6 +1306,7 @@ function render() {
   // 5. Pratonton Arahan
   drawCommandPreview();
   if (v14.drawPreview) v14.drawPreview(ctx);
+  if (v16.drawPreview) v16.drawPreview(ctx);
 
   // 6. Kotak Pilihan
   if (boxSelect) {
@@ -2435,6 +2443,15 @@ v14 = initNetCadV14({
   startCommand, cancelCommand, logCmd, setPrompt,
   getCmd: () => cmd, setCmd: (v) => { cmd = v; }, setLastCmd: (v) => { lastCommandName = v; },
   ALIASES, exportDXF, downloadBrowserFile, updatePropsPanel, ctx, canvas, cmdInput
+});
+
+v16 = initNetCadV16({
+  tabs, curTab, nextId, pushUndo, syncUI, render, zoomExtents,
+  getLayer, getEntityBounds, entityToSegments, hitTestEntity, drawEntity,
+  worldToScreen, screenToWorld, getEffectivePoint, getMouseScreen: () => mouseScreen,
+  startCommand, cancelCommand, logCmd, setPrompt,
+  getCmd: () => cmd, setCmd: (v) => { cmd = v; }, setLastCmd: (v) => { lastCommandName = v; },
+  ALIASES, ctx, canvas, cmdInput
 });
 
 // Mula aplikasi

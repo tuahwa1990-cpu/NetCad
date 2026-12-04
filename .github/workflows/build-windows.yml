@@ -48,10 +48,9 @@ jobs:
           tag_name: v${{ steps.meta.outputs.version }}
           name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
           body: |
-            - Aliran AutoCAD: Verb-Noun (M/CO/RO/MI/SC/AR), OSNAP INT & PER, Stretch (S) & Ctrl+C/V
-            - Kawalan Pelan: LAYISO, LAYUNISO, LAYOFF, Select Similar (SS) & Leader Callout (LE)
-            - Simpanan DXF AutoCAD (QSAVE Ctrl+S, Save As Ctrl+Shift+S, Auto-Save RECOVER)
-            - Layout1 A3 Berskala (1:100 - 1:500) + Baiki Title Block & Butang Zoom/ViewCube
+            - Pakej Penanda Aras AutoCAD (Kinrara Benchmark): MLINE (ML paip berganda), DDEDIT (ED / klik 2x teks), BLOCK (B cipta blok sendiri), Yellow Box & Corak Rumput
+            - Tab Ribbon Khas "Skematik & Blok Pro": Palet simbol Pelan Tapak (Pole 3.5m/6.5m/6m, Radar, CD800, PTZ, Saber, Cable Pit, Aspect) & Skematik 8G (RCCB, O/U, Transformer, Meter, SPD, Earth, PoE, AI Edge, 4G Router)
+            - Multi-Layout (Layout1 Pelan Tapak, Layout2 Skematik 8G, + tambah helaian) & Title Block Rasmi 4-lajur (Contractor, Manufacture, Project, Title, Drawn/Checked/Approved, Scale, Dwg No)
           files: |
             release/NetCad-Portable.exe
             release/NetCad-Setup.exe

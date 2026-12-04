@@ -3,6 +3,8 @@ import { initNetCadV12 } from './v12-pro.js';
 import { initNetCadV14 } from './v14-autocad-pro.js';
 import { initNetCadV16 } from './v16-benchmark-pack.js';
 import { initNetCadV17 } from './v17-heavy-pro.js';
+import { initNetCadV18 } from './v18-phase2-i18n.js';
+let v18 = {};
 let v17 = {};
 let v16 = {};
 let v14 = {};
@@ -14,7 +16,7 @@ let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
 let idSeq = 1;
@@ -426,6 +428,7 @@ function startCommand(rawName, extra = {}) {
   const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (v12.startCommand && v12.startCommand(name)) return;
+  if (v18.startCommand && v18.startCommand(name)) return;
   if (v17.startCommand && v17.startCommand(name)) return;
   if (v16.startCommand && v16.startCommand(name)) return;
   if (v14.startCommand && v14.startCommand(name)) return;
@@ -542,6 +545,7 @@ function handlePointInput(pt) {
   const c = cmd.name;
   if (!c) return;
   if (v12.handlePoint && v12.handlePoint(pt)) { render(); return; }
+  if (v18.handlePoint && v18.handlePoint(pt)) { render(); return; }
   if (v16.handlePoint && v16.handlePoint(pt)) { render(); return; }
   if (v14.handlePoint && v14.handlePoint(pt)) { render(); return; }
   if (v13.handlePoint && v13.handlePoint(pt)) { render(); return; }
@@ -786,6 +790,7 @@ function handleCommandEnter(rawText) {
   const txt = rawText.trim();
 
   if (!txt) {
+    if (v18.handleEmptyEnter && v18.handleEmptyEnter()) return;
     if (v16.handleEmptyEnter && v16.handleEmptyEnter()) return;
     if (v14.handleEmptyEnter && v14.handleEmptyEnter()) return;
     if (!cmd.name) {
@@ -812,6 +817,7 @@ function handleCommandEnter(rawText) {
 
   if (cmd.name) {
     if (v12.handleEnter && v12.handleEnter(txt)) return;
+    if (v18.handleEnter && v18.handleEnter(txt)) return;
     if (v16.handleEnter && v16.handleEnter(txt)) return;
     if (v14.handleEnter && v14.handleEnter(txt)) return;
     if (cmd.name === 'TEXT' && cmd.pts.length === 1) {
@@ -1286,6 +1292,7 @@ function render() {
   }
 
   // 3. Semua Entiti (Viewport Culling)
+  if (v18.drawUnderlay) v18.drawUnderlay(ctx, W, H);
   for (const e of t.entities) {
     const lay = getLayer(e.layer);
     if (!lay.visible) continue;
@@ -1309,6 +1316,7 @@ function render() {
 
   // 5. Pratonton Arahan
   if (v17.onModelRender) v17.onModelRender();
+  if (v18.drawOverlay) v18.drawOverlay(ctx, W, H);
   drawCommandPreview();
   if (v14.drawPreview) v14.drawPreview(ctx);
   if (v16.drawPreview) v16.drawPreview(ctx);
@@ -2462,6 +2470,14 @@ v16 = initNetCadV16({
 v17 = initNetCadV17({
   curTab, pushUndo, syncUI, render, getLayer, getEntityBounds, drawEntity,
   worldToScreen, startCommand, logCmd, updatePropsPanel, ALIASES, ctx, canvas
+});
+
+v18 = initNetCadV18({
+  curTab, nextId, pushUndo, syncUI, render, getLayer, getEntityBounds,
+  entityToSegments, hitTestEntity, transformEntity, worldToScreen, screenToWorld,
+  getEffectivePoint, getMouseScreen: () => mouseScreen, startCommand, cancelCommand,
+  logCmd, setPrompt, getCmd: () => cmd, setCmd: (v) => { cmd = v; },
+  setLastCmd: (v) => { lastCommandName = v; }, ALIASES, ctx, canvas
 });
 
 // Mula aplikasi

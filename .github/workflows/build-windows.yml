@@ -48,10 +48,9 @@ jobs:
           tag_name: v${{ steps.meta.outputs.version }}
           name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
           body: |
-            - Fasa 1 Kerja Berat: Viewport Culling (prestasi fail besar 50,000+ entiti), OVERKILL (buang pendua) & PURGE (PU)
-            - Suntingan Pukal: FIND (Cari & Ganti Teks) & QSELECT (QSE pilih pukal bersyarat)
-            - Viewport Bebas Setiap Layout (Pan/Zoom/Set View & skala 1:100 - 1:1000 berasingan bagi setiap helaian)
-            - Plot PDF Rasmi Multi-Layout (A3/A4/A1) + AutoCAD CTB (monochrome.ctb / color.ctb / grayscale.ctb) lengkap Title Block 4-lajur
+            - Sokongan Dwibahasa Penuh: Bahasa Melayu & English (butang 🌐 BM / EN atau arahan LANG)
+            - Fasa 2 Kerja Berat: XREF (Rujukan DXF & Imej Latar + Fade), ALIGN (AL jajar & skala 2-titik) & UCS (Putar Paksi Jalan Senget)
+            - Geometri & Trafik Lanjutan: PEDIT (PE + Global Width), DIVIDE (DIV), MEASURE (ME), Hatch Poligon Pro (SOLID/ANSI31/CROSS) & Penjana Phasing Diagram + Aspect Table Interaktif
           files: |
             release/NetCad-Portable.exe
             release/NetCad-Setup.exe

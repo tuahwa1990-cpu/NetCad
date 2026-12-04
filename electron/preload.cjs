@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld('NetCadAPI', {
   openFile: (filters) => ipcRenderer.invoke('dialog:openFile', filters),
   saveFile: (opts) => ipcRenderer.invoke('dialog:saveFile', opts),
   plotPdf: (opts) => ipcRenderer.invoke('dialog:plotPdf', opts),
+  writeDirect: (opts) => ipcRenderer.invoke('file:writeDirect', opts),
   openExternal: (url) => ipcRenderer.invoke('app:openExternal', url),
   installUpdate: (opts) => ipcRenderer.invoke('app:installUpdate', opts),
   onUpdateProgress: (cb) => {

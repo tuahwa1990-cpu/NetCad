@@ -1,5 +1,7 @@
 import './style.css';
 import { initNetCadV12 } from './v12-pro.js';
+import { initNetCadV14 } from './v14-autocad-pro.js';
+let v14 = {};
 import { initNetCadV13 } from './v13-autocad-flow.js';
 import { applyV121Fixes } from './v12-fix.js';
 import { applyAutoCadSave } from './v12-save-dxf.js';
@@ -8,7 +10,7 @@ let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.2.0';
+const APP_VERSION = '1.4.0';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
 let idSeq = 1;
@@ -277,6 +279,7 @@ function findOSnap(wx, wy) {
       check(e.x, e.y, 'INS');
     }
   }
+  if (v14.extraSnap) best = v14.extraSnap(wx, wy, best, tol);
   return best;
 }
 
@@ -419,6 +422,7 @@ function startCommand(rawName, extra = {}) {
   const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (v12.startCommand && v12.startCommand(name)) return;
+  if (v14.startCommand && v14.startCommand(name)) return;
   if (v13.startCommand && v13.startCommand(name)) return;
   if (v12Save.startCommand && v12Save.startCommand(name)) return;
   if (name === 'ZE') { zoomExtents(); return; }
@@ -484,7 +488,7 @@ function startCommand(rawName, extra = {}) {
   }
 
   if (['MOVE', 'COPY', 'ROTATE', 'MIRROR', 'SCALE', 'ARRAY'].includes(name) && t.selection.size === 0) {
-    logCmd(`${name}: Sila pilih objek dahulu (klik / seret kotak), kemudian jalankan ${name}.`);
+    if (v14.beginVerbNoun) { v14.beginVerbNoun(name); return; }
     return;
   }
 
@@ -532,6 +536,7 @@ function handlePointInput(pt) {
   const c = cmd.name;
   if (!c) return;
   if (v12.handlePoint && v12.handlePoint(pt)) { render(); return; }
+  if (v14.handlePoint && v14.handlePoint(pt)) { render(); return; }
   if (v13.handlePoint && v13.handlePoint(pt)) { render(); return; }
 
   if (c === 'LINE') {
@@ -774,6 +779,7 @@ function handleCommandEnter(rawText) {
   const txt = rawText.trim();
 
   if (!txt) {
+    if (v14.handleEmptyEnter && v14.handleEmptyEnter()) return;
     if (!cmd.name) {
       if (lastCommandName) startCommand(lastCommandName);
       return;
@@ -798,6 +804,7 @@ function handleCommandEnter(rawText) {
 
   if (cmd.name) {
     if (v12.handleEnter && v12.handleEnter(txt)) return;
+    if (v14.handleEnter && v14.handleEnter(txt)) return;
     if (cmd.name === 'TEXT' && cmd.pts.length === 1) {
       pushUndo();
       t.entities.push({ id: nextId(), type: 'text', layer: 'TEXT', x: cmd.pts[0].x, y: cmd.pts[0].y, h: Math.max(300, 16 / t.cam.zoom), rot: 0, text: txt });
@@ -1222,6 +1229,7 @@ function render() {
   ctx.clearRect(0, 0, W, H);
 
   if (t.space === 'layout') {
+    if (v14.renderLayout) { v14.renderLayout(W, H); return; }
     renderPaperSpaceLayoutFn(W, H);
     return;
   }
@@ -1290,6 +1298,7 @@ function render() {
 
   // 5. Pratonton Arahan
   drawCommandPreview();
+  if (v14.drawPreview) v14.drawPreview(ctx);
 
   // 6. Kotak Pilihan
   if (boxSelect) {
@@ -1997,7 +2006,8 @@ function updateBoqPanel() {
 }
 
 // ===== OPERASI FAIL, DXF, UNDERLAY, BOQ CSV & PLOT PDF =====
-async function doSaveNcad() {
+async function doSaveNcad(forceDialog = false) {
+  if (v14.qsave) return v14.qsave(forceDialog);
   if (v12Save.saveAsDxf) { return v12Save.saveAsDxf(); }
   const t = curTab();
   const payload = JSON.stringify({ version: APP_VERSION, name: t.name, layers: t.layers, entities: t.entities }, null, 2);
@@ -2038,6 +2048,7 @@ async function doOpenAnyFile(dxfOnly = false) {
   if (!res) return;
 
   const newTab = makeNewTabState(res.name, false);
+  newTab.filePath = res.filePath || '';
   if (res.ext === '.dxf') {
     const parsed = importDXF(res.content, nextId);
     for (const l of parsed.layers) {
@@ -2414,6 +2425,16 @@ v12 = initNetCadV12({
   getLastCmd: () => lastCommandName, setLastCmd: (v) => { lastCommandName = v; },
   ALIASES, TRAFFIC_BLOCKS, cmdInput, canvas, layersListEl, layerSelect, boqBody,
   switchSideTab, downloadBrowserFile, updatePropsPanel
+});
+
+v14 = initNetCadV14({
+  tabs, curTab, nextId, pushUndo, syncUI, render, zoomExtents,
+  getLayer, getEntityBounds, entityToSegments, lineIntersect, hitTestEntity,
+  transformEntity, drawEntity, worldToScreen, screenToWorld,
+  getEffectivePoint, getMouseScreen: () => mouseScreen, getActiveSnap: () => activeSnap,
+  startCommand, cancelCommand, logCmd, setPrompt,
+  getCmd: () => cmd, setCmd: (v) => { cmd = v; }, setLastCmd: (v) => { lastCommandName = v; },
+  ALIASES, exportDXF, downloadBrowserFile, updatePropsPanel, ctx, canvas, cmdInput
 });
 
 // Mula aplikasi

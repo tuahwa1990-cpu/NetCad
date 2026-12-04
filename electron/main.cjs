@@ -106,6 +106,11 @@ ipcMain.handle('dialog:plotPdf', async (_ev, { html, pageSize, defaultName }) =>
   }
 });
 
+ipcMain.handle('file:writeDirect', async (_ev, { filePath, content }) => {
+  fs.writeFileSync(filePath, content, 'utf8');
+  return { filePath, name: path.basename(filePath) };
+});
+
 ipcMain.handle('app:openExternal', async (_ev, url) => {
   await shell.openExternal(url);
 });

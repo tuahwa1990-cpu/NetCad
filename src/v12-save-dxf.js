@@ -36,7 +36,7 @@ export function applyAutoCadSave(api) {
   const btnSave = document.getElementById('btn-save');
   if (btnSave) {
     btnSave.title = 'Simpan Fail AutoCAD .DXF (Ctrl+S / SAVE)';
-    btnSave.onclick = (ev) => {
+    if (!btnSave.onclick) btnSave.onclick = (ev) => {
       ev.preventDefault();
       ev.stopPropagation();
       saveAsDxf();

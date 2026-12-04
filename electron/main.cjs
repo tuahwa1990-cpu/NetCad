@@ -111,6 +111,34 @@ ipcMain.handle('file:writeDirect', async (_ev, { filePath, content }) => {
   return { filePath, name: path.basename(filePath) };
 });
 
+ipcMain.handle('file:exportMultiPdf', async (_ev, { defaultName, pages, paper }) => {
+  const { canceled, filePath } = await dialog.showSaveDialog({
+    defaultPath: defaultName || 'NetCad_Plot.pdf',
+    filters: [{ name: 'PDF Document (*.pdf)', extensions: ['pdf'] }]
+  });
+  if (canceled || !filePath) return null;
+  const tmpHtml = path.join(os.tmpdir(), 'netcad_plot_' + Date.now() + '.html');
+  const sizeCss = paper === 'A4' ? 'A4 landscape' : paper === 'A1' ? 'A1 landscape' : 'A3 landscape';
+  const html = '<!doctype html><html><head><style>@page{size:' + sizeCss + ';margin:0}body{margin:0;background:#fff}img{display:block;width:100vw;height:100vh;object-fit:contain;page-break-after:always}img:last-child{page-break-after:auto}</style></head><body>' +
+    pages.map(p => '<img src="' + p + '"/>').join('') + '</body></html>';
+  fs.writeFileSync(tmpHtml, html, 'utf8');
+  const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true } });
+  try {
+    await win.loadFile(tmpHtml);
+    const pdfBuf = await win.webContents.printToPDF({
+      pageSize: paper === 'A4' ? 'A4' : paper === 'A3' ? 'A3' : { width: 33.11, height: 23.39 },
+      landscape: paper !== 'A1',
+      printBackground: true,
+      margins: { top: 0, bottom: 0, left: 0, right: 0 }
+    });
+    fs.writeFileSync(filePath, pdfBuf);
+    return { filePath, name: path.basename(filePath) };
+  } finally {
+    win.destroy();
+    try { fs.unlinkSync(tmpHtml); } catch (_) {}
+  }
+});
+
 ipcMain.handle('app:openExternal', async (_ev, url) => {
   await shell.openExternal(url);
 });

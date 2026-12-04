@@ -2,6 +2,8 @@ import './style.css';
 import { initNetCadV12 } from './v12-pro.js';
 import { initNetCadV14 } from './v14-autocad-pro.js';
 import { initNetCadV16 } from './v16-benchmark-pack.js';
+import { initNetCadV17 } from './v17-heavy-pro.js';
+let v17 = {};
 let v16 = {};
 let v14 = {};
 import { initNetCadV13 } from './v13-autocad-flow.js';
@@ -12,7 +14,7 @@ let v12 = {}, v13 = {};
 import { DEFAULT_LAYERS, TRAFFIC_BLOCKS, createDemoTrafficJunction } from './blocks.js';
 import { exportDXF, importDXF } from './dxf.js';
 
-const APP_VERSION = '1.6.0';
+const APP_VERSION = '1.7.0';
 const GITHUB_REPO = 'tuahwa1990-cpu/NetCad';
 
 let idSeq = 1;
@@ -424,6 +426,7 @@ function startCommand(rawName, extra = {}) {
   const t = curTab();
   const name = ALIASES[rawName.toUpperCase()] || rawName.toUpperCase();
   if (v12.startCommand && v12.startCommand(name)) return;
+  if (v17.startCommand && v17.startCommand(name)) return;
   if (v16.startCommand && v16.startCommand(name)) return;
   if (v14.startCommand && v14.startCommand(name)) return;
   if (v13.startCommand && v13.startCommand(name)) return;
@@ -1235,6 +1238,7 @@ function render() {
   ctx.clearRect(0, 0, W, H);
 
   if (t.space === 'layout') {
+    if (v17.renderLayout) { v17.renderLayout(W, H); return; }
     if (v16.renderLayout) { v16.renderLayout(W, H); return; }
     if (v14.renderLayout) { v14.renderLayout(W, H); return; }
     renderPaperSpaceLayoutFn(W, H);
@@ -1304,6 +1308,7 @@ function render() {
   }
 
   // 5. Pratonton Arahan
+  if (v17.onModelRender) v17.onModelRender();
   drawCommandPreview();
   if (v14.drawPreview) v14.drawPreview(ctx);
   if (v16.drawPreview) v16.drawPreview(ctx);
@@ -2452,6 +2457,11 @@ v16 = initNetCadV16({
   startCommand, cancelCommand, logCmd, setPrompt,
   getCmd: () => cmd, setCmd: (v) => { cmd = v; }, setLastCmd: (v) => { lastCommandName = v; },
   ALIASES, ctx, canvas, cmdInput
+});
+
+v17 = initNetCadV17({
+  curTab, pushUndo, syncUI, render, getLayer, getEntityBounds, drawEntity,
+  worldToScreen, startCommand, logCmd, updatePropsPanel, ALIASES, ctx, canvas
 });
 
 // Mula aplikasi

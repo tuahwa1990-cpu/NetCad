@@ -48,9 +48,10 @@ jobs:
           tag_name: v${{ steps.meta.outputs.version }}
           name: NetCad Pro v${{ steps.meta.outputs.version }} (Windows 64-bit)
           body: |
-            - Pakej Penanda Aras AutoCAD (Kinrara Benchmark): MLINE (ML paip berganda), DDEDIT (ED / klik 2x teks), BLOCK (B cipta blok sendiri), Yellow Box & Corak Rumput
-            - Tab Ribbon Khas "Skematik & Blok Pro": Palet simbol Pelan Tapak (Pole 3.5m/6.5m/6m, Radar, CD800, PTZ, Saber, Cable Pit, Aspect) & Skematik 8G (RCCB, O/U, Transformer, Meter, SPD, Earth, PoE, AI Edge, 4G Router)
-            - Multi-Layout (Layout1 Pelan Tapak, Layout2 Skematik 8G, + tambah helaian) & Title Block Rasmi 4-lajur (Contractor, Manufacture, Project, Title, Drawn/Checked/Approved, Scale, Dwg No)
+            - Fasa 1 Kerja Berat: Viewport Culling (prestasi fail besar 50,000+ entiti), OVERKILL (buang pendua) & PURGE (PU)
+            - Suntingan Pukal: FIND (Cari & Ganti Teks) & QSELECT (QSE pilih pukal bersyarat)
+            - Viewport Bebas Setiap Layout (Pan/Zoom/Set View & skala 1:100 - 1:1000 berasingan bagi setiap helaian)
+            - Plot PDF Rasmi Multi-Layout (A3/A4/A1) + AutoCAD CTB (monochrome.ctb / color.ctb / grayscale.ctb) lengkap Title Block 4-lajur
           files: |
             release/NetCad-Portable.exe
             release/NetCad-Setup.exe
